@@ -58,12 +58,23 @@ def gate_manifest(apk, package, sdk=None):
     return ok, p.stdout.splitlines()[0] if p.stdout else 'no badging'
 
 
+def gate_deviation(apk):
+    """No tile may differ from the rest of the pack without a reason recorded in the repository.
+    See iconsgen/deviation.py and deviation-exceptions.json."""
+    from . import deviation as dev
+    rows = dev.measure_apk(apk)
+    exceptions, problems = dev.load_exceptions()
+    ok, lines = dev.check(rows, exceptions)
+    return ok and not problems, '; '.join(lines[:6])
+
+
 def run_all(apk, names, package, min_sdk=21, sdk=None):
     gates = [
         ('signature', gate_signature(apk, min_sdk, sdk)),
         ('alignment', gate_alignment(apk, sdk)),
         ('resource-table', gate_resource_table(apk, names, sdk)),
         ('manifest', gate_manifest(apk, package, sdk)),
+        ('deviation', gate_deviation(apk)),
     ]
     return gates
 

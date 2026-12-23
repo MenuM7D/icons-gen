@@ -1,0 +1,28 @@
+{
+ "plate_alpha": {
+  "median": 0.4000000059604645,
+  "sigma": 1e-06
+ },
+ "lum_base": {
+  "median": 249.1444091796875,
+  "sigma": 1e-06
+ },
+ "opaque_frac": {
+  "median": 0.8742766203703703,
+  "sigma": 1e-06
+ },
+ "mark_max": {
+  "median": 0.6388888888888888,
+  "sigma": 0.07207083333333324
+ },
+ "mark_area": {
+  "median": 0.22140594459796456,
+  "sigma": 0.07674306126575456
+ },
+ "size": [
+  144,
+  144
+ ],
+ "tiles": 48106,
+ "source": "the shipped V2 pack (Shadow Glass), 48,111 drawables, measured from the release APK"
+}

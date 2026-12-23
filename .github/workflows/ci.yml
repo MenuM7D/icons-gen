@@ -66,6 +66,9 @@ jobs:
       - name: ship gates
         run: python -m iconsgen.cli gate iconsgen.apk --package dev.iconsgen.ci
 
+      - name: deviation gate
+        run: python scripts/deviation_gate.py iconsgen.apk
+
       - name: render the sample
         run: python -m iconsgen.cli sample -o sample.png
 
