@@ -32,17 +32,28 @@ install where a full repack would not.
 ## Where a built pack lives
 
 A finished pack never enters git. It is archived as a GitHub Release on this repo, one release per
-build, tagged with the build's own name:
+build, tagged with the build's number and titled with that build's own name.
 
-- tag `C22`, title `C22`, the signed APK attached to it, and notes with the byte size, the md5 and
-  what changed since the build before it;
-- `python scripts/release_pack.py --tag C23 --pack out/C23.apk --notes notes.md` creates the next
-  one. Re-running a tag that exists adds the asset instead of failing, so a retry is safe.
+**Dark Space Icon starts at C22.** C22 is the first approved pack and the reference every later pack
+is measured against. The nineteen builds before it are development history: they were made while the
+engine was still changing, and their releases say so in their notes. Two of them, C12 and C14, are
+not ours at all: they are the source artwork itself, and they are grouped with the source.
+
+Each release carries the signed APK, and its notes carry the name, the byte size, the md5, the
+drawable count, the PNG storage and the source set. `python scripts/release_pack.py --tag C23
+--pack out/C23.apk --notes notes.md` creates the next one; re-running a tag that exists adds the
+asset instead of failing, so a retry is safe.
 
 The release is the **output**: the exact APK that installs, kept forever, with the repo staying
 light. `my-styles/` is the **input** for the icons we build ourselves and `styles/` is the style
 library. They are different jobs and none of them is a copy of another: a release cannot rebuild an
 icon, and a folder in `my-styles/` is not a pack.
+
+`docs/releases.md` is the record: every build, its release title, its measured size and counts, and
+whether it is approved, development, or the source.
+
+The source set these packs are drawn from is Glassify Dark 3.1.0. That is the upstream app, not one
+of our packs, and its name is not used for any build of ours.
 
 ## Two kinds of style
 
