@@ -20,7 +20,9 @@ where it can change without renaming anything.
 ```
 my-styles/<name>/
   icon.json      the recipe: source, extraction, framing, tone layers, drawable, components
-  source/        the asset exactly as it came from the app, plus any original path data as text
+  source/        the asset exactly as it came from the app, plus any original path data as text,
+                 and for a vector source the exact 1024 px raster the drawable was built from
+                 (<name>.1024.png)
   renders/       144.png  the size the pack ships
                  132.png  the size a launcher draws
                  432.png  3x nearest neighbour, for reading the edge
@@ -35,9 +37,13 @@ licence if it is not ours, and anything we could not reproduce exactly.
 ## Adding an icon
 
 1. `mkdir my-styles/<name>`, and put the asset in `my-styles/<name>/source/`.
-2. Write `icon.json`: `source` (path inside the folder), `extraction` (`svg`, `illustration`,
-   `dark`, `bright`), `framing` (`adaptive` or `tile`), `layers` (one entry per tone, each with a
-   rule on the source's own values), `drawable`, `components`.
+2. Write `icon.json`: `source` (path inside the folder), `raster` (for a vector source: the 1024 px
+   raster the drawable is built from), `extraction` (`svg`, `illustration`, `dark`, `bright`),
+   `framing` (`adaptive` or `tile`), `layers` (one entry per tone, each with a rule on the source's
+   own values), `drawable`, `components`.
+   For a vector source, `python my-styles/rebuild.py <name> --rasterise` writes that raster from
+   the SVG. It needs a real SVG renderer, so it is a one-time step on a working machine; everything
+   after it reads the raster and needs nothing but Python.
 3. Write `docs.md`: what it is, where it came from, how it is framed, what is known to differ.
 4. `python my-styles/rebuild.py <name>` writes `renders/` and `pack/`.
 5. `python my-styles/rebuild.py <name> --check` must print OK. If it does not, the recipe and the

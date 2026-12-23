@@ -1,5 +1,6 @@
 {
   "source": "source/nexora.svg",
+  "raster": "source/nexora.1024.png",
   "extraction": "svg",
   "framing": "adaptive",
   "layers": [

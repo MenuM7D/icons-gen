@@ -41,6 +41,12 @@ def load(folder):
 
 def source_image(folder, meta):
     path = os.path.join(folder, meta['source'])
+    raster = os.path.join(folder, meta.get('raster') or '')
+    if meta['extraction'] == 'svg' and os.path.exists(raster):
+        # The raster the drawable was actually built from, archived next to the vector. SVG
+        # rasterisation differs between renderers, so the bytes that shipped come from here and
+        # the vector stays as the editable original.
+        return Image.open(raster).convert('RGBA')
     if meta['extraction'] == 'svg':
         # rendered in a scratch copy: the folder keeps only what came from the app
         import shutil
@@ -132,6 +138,26 @@ def check(folder):
         os.path.basename(folder), meta['drawable'], info['scale'], info['reason'])
 
 
+def rasterise(folder, name, size=1024):
+    """Re-render `source/<name>.svg` into `source/<name>.1024.png` with ImageMagick.
+
+    Run this on a machine with a real SVG renderer when the vector changes; the archived raster is
+    what the drawable is built from, so every machine reproduces the same pixels without one.
+    """
+    meta = load(folder)
+    svg = os.path.join(folder, meta['source'])
+    out = os.path.join(folder, meta['raster'])
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = os.path.join(tmp, os.path.basename(svg))
+        shutil.copyfile(svg, copy)
+        im = F.render_svg(copy, size)
+    im.save(out, 'PNG')
+    print('%s: %s rasterised to %s (%dx%d)' % (name, meta['source'], meta['raster'], size, size))
+    return 0
+
+
 def folders():
     return sorted(d for d in os.listdir(ROOT)
                   if os.path.isdir(os.path.join(ROOT, d))
@@ -140,13 +166,15 @@ def folders():
 
 def main(argv):
     if not argv:
-        print('usage: rebuild.py <%s> [--check]' % '|'.join(folders()))
+        print('usage: rebuild.py <%s> [--check|--rasterise]' % '|'.join(folders()))
         return 2
     name = argv[0]
     folder = os.path.join(ROOT, name)
     if not os.path.isdir(folder):
         print('no such icon: %s' % name)
         return 2
+    if '--rasterise' in argv:
+        return rasterise(folder, name)
     if '--check' in argv:
         ok, msg = check(folder)
         print(('OK   ' if ok else 'FAIL ') + msg)

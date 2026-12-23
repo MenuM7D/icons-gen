@@ -31,6 +31,13 @@ def check_folder(folder):
     if not os.path.exists(os.path.join(folder, meta.get('source', ''))):
         problems.append('%s: source %r is not in the folder' % (os.path.basename(folder),
                                                                 meta.get('source')))
+    if meta.get('extraction') == 'svg':
+        if not meta.get('raster'):
+            problems.append('%s: icon.json has no \'raster\' for its vector source'
+                            % os.path.basename(folder))
+        elif not os.path.exists(os.path.join(folder, meta['raster'])):
+            problems.append('%s: raster %r is not in the folder'
+                            % (os.path.basename(folder), meta['raster']))
     for r in ('144.png', '132.png', '432.png'):
         if not os.path.exists(os.path.join(folder, 'renders', r)):
             problems.append('%s: no renders/%s' % (os.path.basename(folder), r))

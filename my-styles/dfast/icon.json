@@ -1,5 +1,6 @@
 {
   "source": "source/dfast.svg",
+  "raster": "source/dfast.1024.png",
   "extraction": "svg",
   "framing": "adaptive",
   "layers": [
