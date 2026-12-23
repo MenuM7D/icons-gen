@@ -55,6 +55,17 @@ whether it is approved, development, or the source.
 The source set these packs are drawn from is Glassify Dark 3.1.0. That is the upstream app, not one
 of our packs, and its name is not used for any build of ours.
 
+## Signing
+
+The pack is signed with `shadow-glass-release.jks`. The owner holds that key, and its store and key
+password are the same secret, kept in the vault and not in this repository. **V2 is the first build
+signed with it.** C22 and everything before it were signed with an earlier key that no longer
+exists, so a build signed with the current key does not install over C22; the old pack has to be
+uninstalled first.
+
+Nothing about the key goes in git: no keystore, no password, no copy. A build signs with
+`apksigner sign --ks <keystore> --ks-pass env:... --min-sdk-version 21`.
+
 ## Two kinds of style
 
 `styles/` holds the engine's style library: one folder per style, each with the code and the tokens

@@ -4,6 +4,9 @@ __pycache__/
 .sdk/
 *.apk
 *.jks
+*.keystore
+*.p12
+signing/*.jks
 dist/
 build/
 *.egg-info/
