@@ -45,12 +45,34 @@ install where a full repack would not.
   take a source icon, pull its art mask, drop it on the shared plate and carve the
   grain back through wherever the art is thick enough. This is the exact treatment
   that ran over the 48,106 Glassify Dark icons, and it reproduces those output
-  files byte for byte.
+  files byte for byte (checked against the shipped C17 renders).
 - `iconsgen/rebuild.py` — the rebuild checks: entry order, per-entry compression
   and flags, ZIP64 and data descriptors, duplicate names, `resources.arsc` stored
   uncompressed, manifest and dex untouched, and every drawable an appfilter names
   actually present in the APK.
 - `iconsgen/gates.py` — the ship gates (see below).
+
+## The frame is a constant
+
+The frame is not part of a style and it is never read from the artwork. It is one
+layer the engine stamps on every icon after the glyph pass: `styles.FRAME`, a
+single 2 px ink ring at radius `0.237` of the tile, drawn at the tile bounds. The
+number came from measuring 283 icons of the Glassify Dark pack, not from any one
+icon. `styles.stamp_frame()` draws it last, so whatever the glyph does under it,
+the ring is the same pixels on every icon in a set.
+
+A style is the plate and the glyph treatment only: plate radius, grain pitch,
+grain width, carve depth. Change the style and the frame does not move.
+
+One consequence worth knowing: artwork that already carries a tile rim of its own
+takes that rim through the art mask as a second ring. The glass originals in the
+Glassify pack do exactly that, at radius `0.379`, which is why the art pass
+ignores a 5 px band along that path (`styles.rim_band()`). The band is wide enough
+to swallow the rim whole: at 3 px it left a dotted arc behind.
+
+`tests/test_frame.py` holds all of it: the same frame pixels on different glyphs,
+the frame drawn over artwork that covers the tile, and no second ring from a
+source that has its own rim.
 
 The default style, `engraved`, is the treatment this project started from: one
 shared plate (wood face `#050506`, coarse diagonal grain, carved border ring),

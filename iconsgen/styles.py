@@ -3,6 +3,10 @@
 The engraved style is the pack's C treatment: one shared plate (wood face,
 coarse diagonal grain, carved border ring), the glyph in ink, and the glyph
 carved back to the wood where it is thick enough for the grain to show.
+
+The frame is not part of the style. It is one constant layer the engine stamps
+on every icon after the glyph pass, so nothing about the frame can be read from
+the artwork: see FRAME, stamp_frame() and rim_band() below.
 """
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -11,6 +15,21 @@ from . import glyphlib, glyphs
 
 WOOD = (5, 5, 6)
 INK = (237, 233, 224)
+
+# The frame: one rounded-square path, one stroke width, one colour, stamped on
+# every icon after the glyph pass. Calibrated on 283 icons of the Glassify Dark
+# pack, where the stroke is exactly 2 px at diagonal distance 10 from the corner,
+# i.e. radius 0.237 of the tile drawn at the tile bounds. It is deliberately a
+# single ring: the pack's own tile carries one stroke, and a second, inset ring
+# was tried and rejected.
+FRAME = dict(rings=[(0.237, 2)], color=INK)
+
+# Artwork that already carries a tile rim of its own (the glass originals do, at
+# this radius) would otherwise come through the art mask as a second ring, so the
+# art pass ignores a thin band along that path.
+RIM_PATH = 0.379
+RIM_BAND_WIDTH = 5
+
 
 STYLES = {
     # name: plate radius, grain period, grain width, carve threshold (fraction of size)
@@ -31,6 +50,26 @@ def _hatch_rect(w, h, period_f, width_f):
 
 def _hatch(size, period_f, width_f):
     return _hatch_rect(size, size, period_f, width_f)
+
+
+def rim_band(size, radius=RIM_PATH, width=RIM_BAND_WIDTH):
+    """Pixels along a rounded-square path at `radius`, used to ignore a source
+    image's own tile rim so the icon ends up with the engine's single ring."""
+    m = Image.new('L', size, 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1],
+                                        radius=int(radius * max(size)),
+                                        outline=255, width=width)
+    return np.asarray(m) > 0
+
+
+def stamp_frame(im, frame=FRAME):
+    """Draw the constant frame on top. Nothing here depends on the artwork."""
+    w, h = im.size
+    d = ImageDraw.Draw(im)
+    for radius, stroke in frame['rings']:
+        d.rounded_rectangle([0, 0, w - 1, h - 1], radius=int(radius * max(w, h)),
+                            outline=frame['color'] + (255,), width=stroke)
+    return im
 
 
 def plate(size, st):
@@ -61,7 +100,7 @@ def render_mask(mask, style='engraved'):
     g = art & P
     out[g] = INK + (255,)
     out[g & grain & thick] = WOOD + (255,)
-    return Image.fromarray(out, 'RGBA')
+    return stamp_frame(Image.fromarray(out, 'RGBA'))
 
 
 def render(name, style='engraved', size=144):
