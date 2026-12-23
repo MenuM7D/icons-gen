@@ -1,0 +1,13 @@
+Path data from res/Gl.xml (binary Android XML) in NEXORA-198fca37-8f11a26b.apk, as text.
+Read out of the file's string pool on 2026-12-23. The APK itself is not part of this repo.
+
+Vector attributes, read from the same file's typed values:
+  width 108, height 108, viewportWidth 24, viewportHeight 24
+  scaleX 2.4, scaleY 2.4, translateX 25.2, translateY 27.6
+  shield strokeWidth 1.85, chevron strokeWidth 1.9, both round cap and round join
+
+Paths, in the order the file draws them (dot, shield, chevron):
+
+M12,16.9 m-1.15,0 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0
+M12,2.6 L19.4,5.5 V11.3 C19.4,16.1 16.3,20.2 12,21.6 C7.7,20.2 4.6,16.1 4.6,11.3 V5.5 Z
+M8.7,8.8 L12,14.1 L15.3,8.8

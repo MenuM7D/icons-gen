@@ -1,0 +1,15 @@
+{
+  "source": "source/nexora.svg",
+  "extraction": "svg",
+  "framing": "adaptive",
+  "layers": [
+    {
+      "tone": 1.0,
+      "rule": "all"
+    }
+  ],
+  "drawable": "m7d_nexora",
+  "components": [
+    "com.nexora.firewall/com.nexora.firewall.MainActivity"
+  ]
+}

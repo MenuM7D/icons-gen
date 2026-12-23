@@ -1,0 +1,15 @@
+{
+  "source": "source/andcode.png",
+  "extraction": "bright",
+  "framing": "tile",
+  "layers": [
+    {
+      "tone": 1.0,
+      "rule": "all"
+    }
+  ],
+  "drawable": "m7d_andcode",
+  "components": [
+    "com.yugahashimoto.andcode/com.yugahashimoto.andcode.MainActivity"
+  ]
+}

@@ -29,6 +29,15 @@ in before `</resources>` using the file's own line endings. Then it zipaligns an
 signs. Everything else stays byte-identical, which is what makes the result
 install where a full repack would not.
 
+## Two kinds of style
+
+`styles/` holds the engine's style library: one folder per style, each with the code and the tokens
+that draw it. `my-styles/` holds the icons we build ourselves: one folder per icon, each with the
+source asset, the recipe that turns it into a drawable, the renders, the exact pack file that
+shipped, and a doc. A folder in `my-styles/` is the record for that icon and is complete enough to
+rebuild it from the repo alone, which `scripts/my_styles_check.py` proves on every run by
+reproducing each drawable byte for byte. See `my-styles/README.md` for the convention.
+
 ## How it is put together
 
 - `iconsgen/glyphlib.py` — a tiny drawing surface in unit space: lines, polylines,

@@ -16,6 +16,9 @@ python -m pytest -q
 echo "== styles registry"
 python -m iconsgen.cli styles
 
+echo "== my-styles: every icon rebuilds from its own folder"
+python scripts/my_styles_check.py
+
 echo "== fits and the style's fit"
 python scripts/fits_gate.py "$STYLE"
 

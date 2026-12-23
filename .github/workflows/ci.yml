@@ -33,6 +33,9 @@ jobs:
           python tests/make_fixtures.py /tmp/framing-src
           python scripts/framing_gate.py engrave-ink /tmp/framing-src 8
 
+      - name: my-styles gate
+        run: python scripts/my_styles_check.py
+
   build-and-gate:
     runs-on: ubuntu-latest
     needs: test

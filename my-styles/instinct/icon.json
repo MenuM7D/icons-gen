@@ -1,0 +1,15 @@
+{
+  "source": "source/instinct_icon.png",
+  "extraction": "dark",
+  "framing": "tile",
+  "layers": [
+    {
+      "tone": 1.0,
+      "rule": "all"
+    }
+  ],
+  "drawable": "m7d_instinct",
+  "components": [
+    "co.instinct.mobile/co.instinct.mobile.MainActivity"
+  ]
+}

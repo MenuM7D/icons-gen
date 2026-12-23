@@ -1,0 +1,20 @@
+{
+  "source": "source/dfast.svg",
+  "extraction": "svg",
+  "framing": "adaptive",
+  "layers": [
+    {
+      "tone": 1.0,
+      "rule": "alpha>=230"
+    },
+    {
+      "tone": 0.72,
+      "rule": "60<=alpha<230"
+    }
+  ],
+  "drawable": "m7d_dfast",
+  "components": [
+    "dfast.app/dfast.app.Default",
+    "dfast.app/dfast.app.MainActivity"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "source": "source/gravity_foreground.png",
+  "extraction": "illustration",
+  "framing": "adaptive",
+  "layers": [
+    {
+      "tone": 1.0,
+      "rule": "all"
+    }
+  ],
+  "drawable": "m7d_gravity",
+  "components": [
+    "com.gravitynote.app/com.gravitynote.app.MainActivity"
+  ]
+}
