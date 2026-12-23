@@ -225,8 +225,7 @@ def main(argv=None):
         return 0
 
     if a.cmd == 'gate':
-        names = list(glyphs.GLYPHS)
-        results = gates.run_all(a.apk, names, a.package, a.min_sdk, a.sdk)
+        results = gates.run_all(a.apk, None, a.package, a.min_sdk, a.sdk)
         bad = 0
         for name, (ok, msg) in results:
             print('%-15s %s  %s' % (name, 'PASS' if ok else 'FAIL', msg))

@@ -37,17 +37,35 @@ def gate_alignment(apk, sdk=None):
     return ok, 'exit %d, %d bad entries' % (p.returncode, bad)
 
 
-def gate_resource_table(apk, names, sdk=None):
-    """Every drawable must exist in resources.arsc, and resources.arsc must be
-    stored uncompressed: a name that is not in the table silently never applies."""
+def gate_resource_table(apk, names=None, sdk=None):
+    """Every drawable the pack ships, and every drawable its appfilter points at, must exist in
+    resources.arsc, and resources.arsc must be stored uncompressed: a name that is not in the table
+    silently never applies, so an icon the launcher asks for resolves to nothing.
+
+    The names come from the pack itself. They used to come from the engine's glyph list, which is
+    what the sample pack ships and what a pack built from real artwork never contains - that is the
+    whole of the `missing 15` this gate reported on C22 and on every build after it."""
+    import re
+    import zipfile
+
     aapt2 = find_tool('aapt2', sdk)
     p = _run([aapt2, 'dump', 'resources', apk])
-    missing = [n for n in names if ('drawable/%s' % n) not in p.stdout]
-    import zipfile
     with zipfile.ZipFile(apk) as z:
+        shipped = [os.path.basename(n)[:-4] for n in z.namelist()
+                   if n.startswith('res/drawable-nodpi') and n.endswith('.png')]
+        refs = set()
+        if 'assets/appfilter.xml' in z.namelist():
+            af = z.read('assets/appfilter.xml').decode('utf-8', 'ignore')
+            refs = set(re.findall(r'drawable="([^"]+)"', af))
         stored = z.getinfo('resources.arsc').compress_type == 0
+    table = set(re.findall(r'drawable/([A-Za-z0-9_.]+)', p.stdout))
+    want = set(shipped) | refs | set(names or ())
+    missing = sorted(n for n in want if n not in table)
     ok = not missing and stored
-    return ok, 'missing %d, arsc stored %s' % (len(missing), stored)
+    detail = 'missing %d, arsc stored %s' % (len(missing), stored)
+    if missing:
+        detail += ' (%s)' % ', '.join(missing[:5])
+    return ok, detail
 
 
 def gate_manifest(apk, package, sdk=None):
