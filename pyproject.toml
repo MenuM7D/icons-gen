@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "icons-gen"
+version = "0.1.0"
+description = "Icon pack generator: glyphs as code, one plate style, a signed APK at the end"
+requires-python = ">=3.9"
+dependencies = ["Pillow>=9"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+iconsgen = "iconsgen.cli:main"
+
+[tool.setuptools]
+packages = ["iconsgen"]
