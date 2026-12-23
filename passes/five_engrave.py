@@ -136,41 +136,22 @@ def compose(main, tone, st, size=SIZE):
 
 
 def main(src, dst):
+    """Build our five icons from their folders in my-styles.
+
+    `src` is kept for callers that still pass the old scratch directory; the sources now live in
+    the repo, one folder per icon, and this reads them through iconsgen.ownicons so the pack build
+    and the rebuild check are the same code.
+    """
+    from iconsgen import ownicons
     os.makedirs(dst, exist_ok=True)
-    st = S.get('engrave-ink')
-
-    # DFast's own vector, written out as SVG: two chevrons, the second at the 0.72 the app gives it
-    dfast_svg = '''<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
-<path d="M39,32.75 L54,47.75 L69,32.75 L75.88,39.63 L54,61.5 L32.12,39.63 Z" fill="#fff"/>
-<path d="M39,46.5 L54,61.5 L69,46.5 L75.88,53.38 L54,75.25 L32.12,53.38 Z" fill="#fff" fill-opacity="0.72"/>
-</svg>'''
-    open('/tmp/dfast_flat.svg', 'w').write(dfast_svg)
-    da = np.asarray(render_svg('/tmp/dfast_flat.svg'))[..., 3]
-    dfast_main = da > 230
-    dfast_tone = (da > 60) & (da <= 230)
-
-    nexora_svg = '''<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
-<g transform="translate(25.2,27.6) scale(2.4)">
-<path d="M12,2.6 L19.4,5.5 V11.3 C19.4,16.1 16.3,20.2 12,21.6 C7.7,20.2 4.6,16.1 4.6,11.3 V5.5 Z" fill="none" stroke="#fff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M8.7,8.8 L12,14.1 L15.3,8.8" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M12,16.9 m-1.15,0 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0" fill="#fff"/>
-</g></svg>'''
-    open('/tmp/nexora_flat.svg', 'w').write(nexora_svg)
-
-    jobs = {
-        'dfast': ([frame_adaptive(dfast_main), frame_adaptive(dfast_tone)], True),
-        'gravity': ([frame_adaptive(mark_from_illustration(
-            Image.open(os.path.join(src, 'gravity_foreground.png'))))], False),
-        'instinct': ([frame_tile(mark_from_dark(Image.open(os.path.join(src, 'instinct_icon.png'))))], False),
-        'andcode': ([frame_tile(mark_from_bright(Image.open(os.path.join(src, 'andcode.png'))))], False),
-        'nexora': ([frame_adaptive(mark_from_alpha(render_svg('/tmp/nexora_flat.svg')))], False),
-    }
-    for name, (masks, two_tone) in jobs.items():
-        layers, info = place_layers(masks, SIZE)
-        tile = compose(layers[0], layers[1] if two_tone and len(layers) > 1 else None, st, SIZE)
-        tile.save(os.path.join(dst, '%s_144.png' % name), 'PNG', compress_level=6)
-        print('%-9s scale %.3f (%s)  coverage %.2f  tone %s'
-              % (name, info['scale'], info['reason'], info.get('coverage', -1), two_tone))
+    for name in ownicons.folders():
+        folder = os.path.join(ownicons.ICONS, name)
+        tile, info, meta = ownicons.render(folder)
+        drawable = meta['drawable']
+        tile.save(os.path.join(dst, '%s_144.png' % drawable.replace('m7d_', '')), 'PNG',
+                  compress_level=6)
+        print('%-9s scale %.3f (%s)  layers %d'
+              % (name, info['scale'], info['reason'], len(meta['layers'])))
 
 
 if __name__ == '__main__':

@@ -29,14 +29,31 @@ in before `</resources>` using the file's own line endings. Then it zipaligns an
 signs. Everything else stays byte-identical, which is what makes the result
 install where a full repack would not.
 
+## Where a built pack lives
+
+A finished pack never enters git. It is archived as a GitHub Release on this repo, one release per
+build, tagged with the build's own name:
+
+- tag `C22`, title `C22`, the signed APK attached to it, and notes with the byte size, the md5 and
+  what changed since the build before it;
+- `python scripts/release_pack.py --tag C23 --pack out/C23.apk --notes notes.md` creates the next
+  one. Re-running a tag that exists adds the asset instead of failing, so a retry is safe.
+
+The release is the **output**: the exact APK that installs, kept forever, with the repo staying
+light. `my-styles/` is the **input** for the icons we build ourselves and `styles/` is the style
+library. They are different jobs and none of them is a copy of another: a release cannot rebuild an
+icon, and a folder in `my-styles/` is not a pack.
+
 ## Two kinds of style
 
 `styles/` holds the engine's style library: one folder per style, each with the code and the tokens
 that draw it. `my-styles/` holds the icons we build ourselves: one folder per icon, each with the
 source asset, the recipe that turns it into a drawable, the renders, the exact pack file that
-shipped, and a doc. A folder in `my-styles/` is the record for that icon and is complete enough to
-rebuild it from the repo alone, which `scripts/my_styles_check.py` proves on every run by
-reproducing each drawable byte for byte. See `my-styles/README.md` for the convention.
+shipped, and a doc. A folder in `my-styles/` is both the record for that icon and the input the build reads:
+`iconsgen/ownicons.py` turns a folder into its drawable, and the pack build and
+`my-styles/rebuild.py` both go through it, so there is one code path and nothing to drift.
+`scripts/my_styles_check.py` proves on every run that each folder still reproduces its shipped
+drawable byte for byte. See `my-styles/README.md` for the convention.
 
 ## How it is put together
 

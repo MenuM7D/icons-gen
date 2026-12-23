@@ -10,9 +10,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, 'my-styles'))
+sys.path.insert(0, ROOT)
 
-import rebuild  # noqa: E402
+from iconsgen import ownicons  # noqa: E402
 
 NEED = ['icon.json', 'docs.md']
 
@@ -24,7 +24,7 @@ def check_folder(folder):
             problems.append('%s: missing %s' % (os.path.basename(folder), f))
     if problems:
         return problems
-    meta = rebuild.load(folder)
+    meta = ownicons.load(folder)
     for key in ('source', 'extraction', 'framing', 'layers', 'drawable', 'components'):
         if key not in meta:
             problems.append('%s: icon.json has no %r' % (os.path.basename(folder), key))
@@ -44,14 +44,14 @@ def check_folder(folder):
     if not os.path.exists(os.path.join(folder, 'pack', meta.get('drawable', '') + '.png')):
         problems.append('%s: no pack/%s.png' % (os.path.basename(folder), meta.get('drawable')))
     if not problems:
-        ok, msg = rebuild.check(folder)
+        ok, msg = ownicons.check(folder)
         if not ok:
             problems.append(msg)
     return problems
 
 
 def main():
-    folders = [os.path.join(rebuild.ROOT, d) for d in rebuild.folders()]
+    folders = [os.path.join(ownicons.ICONS, d) for d in ownicons.folders()]
     if not folders:
         print('FAIL my-styles: no icon folders')
         return 1

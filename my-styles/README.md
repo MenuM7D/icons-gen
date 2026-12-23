@@ -1,8 +1,12 @@
 # my-styles
 
-The archive of our own icons. `styles/` is the engine's style library; this folder is the other
-half of the same idea: every icon we build gets a folder named after it, holding everything that
-belongs to it, complete enough to rebuild that icon from what is in the repo alone.
+The source of truth for our own icons. `styles/` is the engine's style library; this folder is the
+other half of the same idea: every icon we build gets a folder named after it, holding everything
+that belongs to it, complete enough to rebuild that icon from what is in the repo alone.
+
+It is not only an archive. `iconsgen/ownicons.py` reads these folders, and the pack build and
+`rebuild.py` both go through it, so the file that is kept is the file that runs. A built APK does
+not live here: a pack is archived as a GitHub Release (see the root README).
 
 Nothing we make should live only in a scratch directory or a chat. If it is not here, it is lost.
 
