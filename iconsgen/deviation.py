@@ -28,7 +28,7 @@ from PIL import Image
 SIGMA = 6.0             # robust deviations from the pack median before a tile is named
 MARK_MIN = 0.65         # a mark smaller than this fraction of the pack's median mark is a finding
 MARK_MAX = 1.40         # and so is one larger than this
-AREA_MIN = 0.15         # the same, for how much ink the mark carries (thin line marks are normal)
+AREA_MIN = 0.10         # the same, for how much ink the mark carries (thin line marks are normal)
 AREA_MAX = 3.00
 MIN_TILES = 24          # below this a pack has no statistics of its own, and the reference is used
 SIZE = 144              # the size a pack ships at; a tile at another size is a structural finding
