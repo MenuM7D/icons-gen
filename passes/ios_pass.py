@@ -38,29 +38,41 @@ def render(name, st, size=CANVAS):
     return engine.render_ios(field, stt, size=size)
 
 
+STAND_INS = {
+    'browser': "Safari's compass", 'gallery': "Photos' flower", 'maps': "Maps' map",
+    'store': "App Store's A", 'files': "Files' folder", 'video': "Apple TV's mark",
+    'weather': "Weather's sun-and-cloud", 'notes': "Notes' paper",
+}
+
+
 def sheet(st, out_path, cols=4, cell=260, pad=26, backdrop=(12, 12, 14)):
     names = list(glyphs.GLYPHS)
     rows = (len(names) + cols - 1) // cols
     W = cols * (cell + pad) + pad
-    H = rows * (cell + pad) + pad + 46
+    H = rows * (cell + pad + 22) + pad + 66
     canvas = Image.new('RGB', (W, H), backdrop)
     d = ImageDraw.Draw(canvas)
     try:
         font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 17)
     except Exception:
         font = ImageFont.load_default()
-    d.text((pad, 14), '%s@%s  -  %d glyphs, opaque 1024, masked for preview only'
-           % (st.name, st.version, len(names)), font=font, fill=(235, 235, 240))
+    d.text((pad, 12), 'iOS per-app tones  -  %d glyphs, opaque 1024, squircle mask for preview only'
+           % len(names), font=font, fill=(235, 235, 240))
+    d.text((pad, 30), '* stand-in: our glyph in Apple\'s colour, not Apple\'s own mark', font=font,
+           fill=(150, 150, 160))
     cov = engine.squircle_coverage((cell, cell))
     for i, name in enumerate(names):
-        icon = render(name, st).resize((cell, cell), Image.LANCZOS)
+        app = style_mod.get('ios-' + name) if ('ios-' + name) in style_mod.STYLE_DEFS else st
+        icon = render(name, app).resize((cell, cell), Image.LANCZOS)
         a = np.asarray(icon).astype(np.float32)
         m = cov[..., None]
         out = a * m + np.array(backdrop, np.float32) * (1 - m)
         tile = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'RGB')
         x = pad + (i % cols) * (cell + pad)
-        y = 46 + pad + (i // cols) * (cell + pad)
+        y = 66 + pad + (i // cols) * (cell + pad + 22)
         canvas.paste(tile, (x, y))
+        lab = name + (' *' if name in STAND_INS else '')
+        d.text((x + 4, y + cell + 3), lab, font=font, fill=(200, 200, 210))
     canvas.save(out_path)
     return out_path, canvas.size
 
