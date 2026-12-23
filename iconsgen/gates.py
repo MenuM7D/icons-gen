@@ -100,9 +100,21 @@ def gate_style_tokens(style_name, art_paths, engine=None):
         out = np.asarray(engine.render(Image.open(p), st.engine_style(),
                                        frame=st.engine_frame())).astype(int)
         h, w = out.shape[:2]
-        plate = out[int(h * 0.5), int(w * 0.06)][:3]
-        if np.abs(plate - np.array(st.plate)).max() > 1:
-            bad.append('%s: plate %s != %s' % (os.path.basename(p), tuple(plate), st.plate))
+        # The tile is the style's two colours plus whatever the style mixes between them (the
+        # engrave hatch, the plate grain). Sampling one fixed pixel only works for a flat plate,
+        # so the check reads the colours that are actually there and asks whether the declared
+        # plate and ink are among them.
+        rgb = out[..., :3].reshape(-1, 3)
+        keep = out[..., 3].reshape(-1) > 200
+        rgb = (rgb[keep] // 2) * 2
+        if rgb.size:
+            uniq, counts = np.unique(rgb, axis=0, return_counts=True)
+            top = uniq[np.argsort(counts)[-8:]]
+            for token, name in ((np.array(st.plate), 'plate'), (np.array(st.ink), 'ink')):
+                if min(np.abs(top - token).max(1)) > 2:
+                    bad.append('%s: %s %s is not in the tile (%s)'
+                               % (os.path.basename(p), name, tuple(token),
+                                  ', '.join(str(tuple(c)) for c in top[-3:])))
         if st.accent:
             x, y, _r = st.accent_at
             dot = out[int(y * h), int(x * w)][:3]
@@ -140,3 +152,46 @@ def gate_framing(style, pairs, tol=None):
     """
     from passes import engrave_pass
     return engrave_pass.gate_framing(style, pairs, tol)
+
+
+# --- fit gates -------------------------------------------------------------------------------
+# A fit is a shape and a bound. These check that every shape the engine ships is one a mark can
+# live in, that the bound is the shape's own, and that a style only claims fits it is right for.
+
+def gate_fits():
+    """Every shipped fit: full-bleed, measured, and a real bound for a mark."""
+    import numpy as np
+    from . import fits as F
+    problems = []
+    for name in F.names():
+        fit = F.get(name)
+        cov = fit.coverage(256)
+        if cov.mean() < 0.55:
+            problems.append('%s covers only %.2f of its tile' % (name, cov.mean()))
+        mid = 128
+        if cov[mid, :].min() < 0.5 or cov[:, mid].min() < 0.5:
+            problems.append('%s does not reach the tile edge on both axes' % name)
+        box = fit.safe_box()
+        if not (0.5 <= box <= 1.0):
+            problems.append('%s has an implausible safe box %.3f' % (name, box))
+        # the bound is the shape's own interior, so nothing may sit outside it
+        if (fit.bound(256) & ~(cov > 0.5)).any():
+            problems.append('%s: bound is not the shape' % name)
+    return (not problems), ('%d fits: %s' % (len(F.names()), ', '.join(F.names()))
+                            if not problems else '; '.join(problems))
+
+
+def gate_style_fit(style_name):
+    """A style may only draw in a fit it is right for: the fit is a design choice, not a switch."""
+    from . import style as S
+    try:
+        import styles as _styles
+        suited = _styles.suited(style_name if style_name in _styles.folders() else 'engrave-ink')
+    except Exception as e:                                    # pragma: no cover
+        return False, 'could not read the style folders: %s' % e
+    st = S.get(style_name)
+    if st.fit is not None and st.fit not in suited:
+        return False, ('style %s draws in fit %r, which is not one it suits (%s)'
+                       % (style_name, st.fit, ', '.join(sorted(suited)) or 'none declared'))
+    return True, ('%s draws in %s; suits %s'
+                  % (style_name, st.fit or 'the pack tile', ', '.join(sorted(suited))))

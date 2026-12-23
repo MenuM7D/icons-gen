@@ -1,6 +1,10 @@
 #!/bin/bash
 # Preflight: everything that must hold before a pack build is worth starting.
 # Usage: scripts/preflight.sh [style] [artwork-dir]
+#
+# The style comes from the styles/ registry, the fit is the shape that style draws in, and the
+# gates below check both: the registry loads, every shipped fit is a shape a mark can live in,
+# the style only claims fits it is right for, and the mark keeps its framing inside them.
 set -e
 STYLE=${1:-blush}
 ART=${2:-}
@@ -8,6 +12,12 @@ cd "$(dirname "$0")/.."
 
 echo "== unit tests"
 python -m pytest -q
+
+echo "== styles registry"
+python -m iconsgen.cli styles
+
+echo "== fits and the style's fit"
+python scripts/fits_gate.py "$STYLE"
 
 echo "== style $STYLE"
 python -m iconsgen.cli style check "$STYLE"
@@ -18,18 +28,9 @@ if [ -n "$ART" ]; then
 
   echo "== preview"
   python -m iconsgen.cli style preview "$STYLE" --src "$ART" --count 8 -o /tmp/preflight-preview.png
+
   echo "== style tokens on real artwork"
-  python - "$STYLE" "$ART" <<'PY'
-import sys, os, random
-from iconsgen import gates
-style, art = sys.argv[1], sys.argv[2]
-files = sorted(f for f in os.listdir(art) if f.endswith('.png'))
-random.seed(7)
-picks = [os.path.join(art, f) for f in random.sample(files, min(8, len(files)))]
-ok, msg = gates.gate_style_tokens(style, picks)
-print(('OK  ' if ok else 'FAIL') + ' style-tokens: ' + msg)
-sys.exit(0 if ok else 1)
-PY
+  python scripts/style_tokens_check.py "$STYLE" "$ART"
 fi
 
 echo "preflight passed"

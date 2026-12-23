@@ -65,20 +65,23 @@ def bbox_of(mask):
                 w=x1 - x0, h=y1 - y0, fill=max(x1 - x0, y1 - y0))
 
 
-def allowed(src, out):
+def allowed(src, out, bound_fill=None):
     """True when `out` keeps `src`'s framing, or differs only by a correction the rule allows.
 
     Allowed: a mark that would overflow the tile may be shrunk about its own centre, a mark below
     the floor may be enlarged, and either may be moved by the smallest amount that keeps it inside
-    the safe area. Not allowed: a uniform re-scale towards a target size, or a shift towards the
-    ink's centre of mass.
+    the safe area. `bound_fill` is the largest mark the tile's own shape can hold without cutting
+    it, so a mark that was drawn for a wider shape may come down to it and no further. Not allowed:
+    a uniform re-scale towards a target size, or a shift towards the ink's centre of mass.
     """
     if src is None or out is None:
         return False, 'no mark to measure'
     if src['fill'] <= 1.0 - 2 * SAFE and src['fill'] >= MIN_FILL:
         if abs(out['fill'] - src['fill']) > TOLERANCE:
-            return False, ('mark scaled %.3f -> %.3f with no bound to justify it'
-                           % (src['fill'], out['fill']))
+            if not (bound_fill is not None and src['fill'] > bound_fill
+                    and out['fill'] <= bound_fill + TOLERANCE):
+                return False, ('mark scaled %.3f -> %.3f with no bound to justify it'
+                               % (src['fill'], out['fill']))
     if out['fill'] > 1.0 - 2 * SAFE + TOLERANCE:
         return False, 'mark overflows the safe area (%.3f)' % out['fill']
     allowed_shift = max(0.0, src['fill'] / 2.0 + SAFE - 0.5)

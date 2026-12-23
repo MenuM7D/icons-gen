@@ -134,7 +134,17 @@ Nothing in the tree needs a secret: no keystore, no APK, no SDK is committed.
 ## Layout
 
 ```
-iconsgen/   library, CLI, styles, glyphs, pack builder, engrave, rebuild, gates
-tests/      unit tests for glyphs, styles and the pack builder
-.github/    CI: tests, then a real APK build through all four gates
+iconsgen/   library, CLI, glyphs, pack builder, engrave, rebuild, gates
+styles/     one folder per style: tokens, fit, docs, sample icons
+passes/     the passes that turn real artwork into a style
+scripts/    preflight, the framing gate, the fits gate, sample and sheet renders
+tests/      unit tests for glyphs, styles, fits and the pack builder
+.github/    CI: tests, the style and fit gates, then a real APK build through all four gates
 ```
+
+A style is a folder, not a literal in a module: `styles/<name>/style.py` holds its tokens and the
+fit it draws in, `docs.md` says why it looks the way it does, `icons/` holds a sample of real
+icons in that style, and the engrave styles keep their fit research beside them. The registry in
+`styles/__init__.py` reads the folders, so adding a style is adding a folder and nothing else has
+to be kept in step. `python -m iconsgen.cli styles` lists what is there, with each style's fit and
+the fits it suits.

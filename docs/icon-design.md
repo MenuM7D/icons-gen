@@ -354,6 +354,42 @@ expensive one: 16.9 KB RGBA, 5.2-7.3 KB quantised.
 
 ---
 
+## 14. Styles as folders, and fits as shapes
+
+A style used to be a literal in `iconsgen/style.py`. It is now a folder, because a style carries
+more than tokens: the shape it draws in, the samples that show it on real artwork, the reasoning
+behind its numbers and, for the engraving, the fit research. Everything about a style lives in
+`styles/<name>/`, and the registry in `styles/__init__.py` reads the folders rather than a list,
+so a style that exists is registered and one that does not cannot be referenced. Adding a style
+is adding a folder; nothing else has to be kept in step.
+
+A **fit** is the shape the tile is drawn in. It is a property of the style, and it is not
+decoration: it decides where a mark can sit. Six shapes ship, each taken from a launcher's own
+definition rather than drawn by eye:
+
+| fit | geometry | used by | safe box |
+| --- | --- | --- | --- |
+| `square` | a plain square | AOSP default mask; Nova; Lawnchair | 1.000 |
+| `rounded-square` | corner 0.15 of the tile | AOSP `RoundedSquare`; most themed packs | 0.918 |
+| `squircle` | four cubic curves, control `r - 0.2r` | AOSP `Squircle`; Samsung One UI default | 0.801 |
+| `circle` | radius half the tile | AOSP `Circle`; Nova; Smart Launcher; ThemePark | 0.707 |
+| `teardrop` | three corners full, bottom-right 0.15 | AOSP `TearDrop`; ThemePark; Nova | 0.707 |
+| `pack` | rounded rectangle at 0.400 | this pack, measured | 0.770 |
+
+The safe box is the largest centred square the shape can hold, measured from the shape's own
+coverage. It is what the placement uses: a mark wider than its fit's safe box is shrunk about its
+own centre by the smallest factor that brings it inside, and a mark that already fits is not
+touched. `pack` is the one fit whose bound is not enforced, because it is the shape the sources
+were drawn in and nothing can overflow it. The geometry comes from Launcher3's `IconShape`
+(`Circle`, `RoundedSquare`, `TearDrop`, `Squircle`); the reasoning, the rejected shapes and the
+ones that could be added later are in `styles/engrave-ink/fits.md`.
+
+A style declares the fits it suits, and `gate_style_fit` refuses a style that claims a fit it does
+not declare. Shapes that only a theme picker ships (flower, pentagon, heptagon, octagon) are not in
+the engine: they cut every mark's corners at drawer size and no themed pack ships them.
+
+---
+
 ## 12. Sources
 
 Published guidance:

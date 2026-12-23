@@ -17,6 +17,7 @@ Rules this module enforces (docs/icon-design.md, section 11):
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
@@ -55,6 +56,8 @@ class Style:
     ink: RGB
     tile_radius: float
     frame_color: RGB
+    fit: Optional[str] = None   # a shape from iconsgen.fits; None keeps the pack's own tile
+    fit_obj: Optional[object] = None   # a shape object, for a preview the engine does not ship
     edge: str = 'ring'          # 'ring' stamps the engine frame; 'soft' ends the tile at the plate
     mask: str = 'rounded'       # the platform's own shape: 'rounded' here, 'squircle' on iOS
     contrast_floor: float = MIN_CONTRAST   # text-grade by default; a platform icon may set its own
@@ -86,6 +89,11 @@ class Style:
                 problems.append('%s must be an (r, g, b) tuple of ints 0-255, got %r' % (name, rgb))
         if not isinstance(self.plate_alpha, int) or not (MIN_PLATE_ALPHA <= self.plate_alpha <= 255):
             problems.append('plate_alpha must be an int 0-255, got %r' % (self.plate_alpha,))
+        if self.fit is not None:
+            from . import fits as _fits
+            if self.fit not in _fits.FITS:
+                problems.append('fit must be one of %s, got %r'
+                                % (', '.join(_fits.names()), self.fit))
         if self.mask not in ('rounded', 'squircle'):
             problems.append("mask must be 'rounded' or 'squircle', got %r" % (self.mask,))
         if self.edge not in ('ring', 'soft'):
@@ -141,6 +149,19 @@ class Style:
         return self
 
     # -- derived facts ------------------------------------------------------------------------
+    @property
+    def fit_def(self):
+        """The shape this style's tile is drawn in; None means the pack's own measured tile."""
+        from . import fits as _fits
+        if self.fit_obj is not None:
+            return self.fit_obj
+        return _fits.get(self.fit or 'pack')
+
+    @property
+    def fit_is_own(self):
+        """True when the tile is the pack's own, the shape its sources were drawn in."""
+        return self.fit is None and self.fit_obj is None
+
     @property
     def ink_contrast(self) -> float:
         return contrast(self.ink, self.plate)
@@ -201,154 +222,50 @@ class Style:
         return ', '.join(bits)
 
 
-BLUSH = Style(
-    name='blush', version='1.1.0',
-    plate=(0xFE, 0xD2, 0xDE), plate_alpha=250,
-    ink=(0x10, 0x03, 0x04),
-    tile_radius=0.235,
-    frame_color=(0x10, 0x03, 0x04),
-    grain=False,
-    accent=(0xB9, 0x05, 0x13), accent_at=(0.855, 0.145, 0.028),
-    stroke_ratio=3.2 / 144,
-    edge='soft',
-    notes='pale blush plate, near-black ink, one crimson dot; the tile ends at a soft edge, '
-          'no ring and no hairline',
-)
+class _Registry(Mapping):
+    """The styles, loaded from `styles/` on first use.
 
-IOS = Style(
-    name='ios', version='1.0.0',
-    plate=(0x0A, 0x4B, 0xD0), plate_alpha=255,
-    ink=(0xFF, 0xFF, 0xFF),
-    tile_radius=0.2237,          # the superellipse's visual corner, kept for reference only
-    frame_color=(0xFF, 0xFF, 0xFF),
-    edge='soft',
-    mask='squircle',
-    background=((0x0A, 0x4B, 0xD0), (0x05, 0x2A, 0x7A)),
-    notes='iOS: opaque full-bleed square, system-blue gradient, white glyph, no ring and no grain; '
-          'the squircle belongs to the OS, so the artwork is never pre-masked',
-)
+    The registry reads the folders rather than a list, so a style that exists is registered and a
+    style that does not cannot be referenced. Loaded lazily because each style module imports
+    `Style` from this one.
+    """
 
-# Apple's own icons: the tone each app ships with, and the ink that sits on it. These are a
-# fidelity test of the engine, not artwork we keep, so the field is the real colour even where
-# white-on-colour sits below the text-grade 4.5:1 floor - Apple ships those ratios, and a glyph
-# at 1024 px is not text. Every one of them states its floor so nothing is quietly exempt.
-IOS_APPS = {
-    'phone':    ((0x4C, 0xD9, 0x64), (0x2B, 0xA8, 0x4A), (0xFF, 0xFF, 0xFF)),
-    'messages': ((0x5E, 0xF0, 0x7A), (0x00, 0xB3, 0x3C), (0xFF, 0xFF, 0xFF)),
-    'camera':   ((0x6E, 0x6E, 0x73), (0x2C, 0x2C, 0x2E), (0xFF, 0xFF, 0xFF)),
-    'gallery':  ((0xFF, 0xFF, 0xFF), (0xF2, 0xF2, 0xF7), (0x10, 0x10, 0x14)),
-    'music':    ((0xFB, 0x5C, 0x74), (0xFA, 0x23, 0x3B), (0xFF, 0xFF, 0xFF)),
-    'video':    ((0x1C, 0x1C, 0x1E), (0x00, 0x00, 0x00), (0xFF, 0xFF, 0xFF)),
-    'browser':  ((0x1E, 0x8F, 0xFD), (0x0A, 0x6C, 0xF5), (0xFF, 0xFF, 0xFF)),
-    'mail':     ((0x1E, 0x7B, 0xF0), (0x0B, 0x5B, 0xD3), (0xFF, 0xFF, 0xFF)),
-    'notes':    ((0xFF, 0xD6, 0x0A), (0xFF, 0xC3, 0x00), (0x10, 0x10, 0x14)),
-    'calendar': ((0xFF, 0xFF, 0xFF), (0xF2, 0xF2, 0xF7), (0x10, 0x10, 0x14)),
-    'clock':    ((0x1C, 0x1C, 0x1E), (0x00, 0x00, 0x00), (0xFF, 0xFF, 0xFF)),
-    'files':    ((0x2E, 0x9B, 0xF0), (0x0A, 0x63, 0xC9), (0xFF, 0xFF, 0xFF)),
-    'maps':     ((0x7E, 0xD9, 0x57), (0x2F, 0xA8, 0x4F), (0xFF, 0xFF, 0xFF)),
-    'store':    ((0x1E, 0x9B, 0xF0), (0x0A, 0x6F, 0xF0), (0xFF, 0xFF, 0xFF)),
-    'settings': ((0x8E, 0x8E, 0x93), (0x4A, 0x4A, 0x4F), (0xFF, 0xFF, 0xFF)),
-    'weather':  ((0x4F, 0xA8, 0xF5), (0x1B, 0x6F, 0xC4), (0xFF, 0xFF, 0xFF)),
-}
+    def __init__(self):
+        self._d = None
 
-IOS_APP_STYLES = {
-    'ios-' + name: Style(
-        name='ios-' + name, version='1.0.0',
-        plate=top, plate_alpha=255, ink=ink, tile_radius=0.2237, frame_color=ink,
-        edge='soft', mask='squircle', background=(top, bottom), contrast_floor=1.0,
-        notes='iOS %s tone: field %02X%02X%02X to %02X%02X%02X' % ((name,) + top + bottom),
-    )
-    for name, (top, bottom, ink) in IOS_APPS.items()
-}
+    def _load(self):
+        if self._d is None:
+            import styles as _styles
+            self._d = dict(_styles.all())
+        return self._d
 
-# The engraving: icons cut for the 0637 wallpaper. Every value below was measured off that
-# image (docs/icon-design.md, section 13), not chosen: the two colours are its two dominant
-# bins, the hatch angle is its own line direction, and the cut edge is there because the print
-# has no clean rectangles in it. What is deliberately NOT its number is the hatch period: the
-# print's lines sit 0.018 of its width apart, which at a 120 px drawer icon is 2.2 px - below
-# the 2 px gap rule in section 6, so it would alias into mud. The angle is kept, the spacing is
-# scaled to the tile and declared here.
-ENGRAVE = Style(
-    name='engrave', version='1.0.0',
-    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255,     # the paper: its second commonest bin, 7.9%
-    ink=(0x08, 0x08, 0x08),                        # the ink: its commonest bin, 51.7%
-    tile_radius=0.400,                             # the pack's own corner: best rounded-rect fit over 5 tiles, IoU 0.986
-    frame_color=(0x08, 0x08, 0x08),
-    edge='soft',
-    grain=True,
-    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
-    edge_rough=0.010,
-    keyline=(0x08, 0x08, 0x08), keyline_width=0.009,
-    glyph_scale=0.66,
-    stroke_ratio=0.009,
-    notes='paper field, ink glyph, hatched at the print\'s own angle, cut edge with a printed '
-          'contour; the engraver cuts paper lines back through the glyph where it is thick',
-)
+    def __getitem__(self, key):
+        return self._load()[key]
 
-# The same cut, inked: a black block with paper lines through it. Same measurements, plate and
-# ink swapped, because on a wallpaper that is half solid black the tile has to choose a side.
-ENGRAVE_INK = Style(
-    name='engrave-ink', version='1.0.0',
-    plate=(0x08, 0x08, 0x08), plate_alpha=255,
-    ink=(0xE8, 0xE8, 0xE8),
-    tile_radius=0.400,
-    frame_color=(0xE8, 0xE8, 0xE8),
-    edge='soft',
-    grain=True,
-    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
-    edge_rough=0.010,
-    keyline=(0xE8, 0xE8, 0xE8), keyline_width=0.009,
-    glyph_scale=0.66,
-    stroke_ratio=0.009,
-    notes='the same cut inked: black block, paper glyph, paper contour; for the solid-black '
-          'half of the wallpaper',
-)
+    def __iter__(self):
+        return iter(self._load())
+
+    def __len__(self):
+        return len(self._load())
+
+    def __contains__(self, key):
+        return key in self._load()
 
 
-# Four more treatments of the same measurements, each a different mechanism rather than a
-# recolour: no plate at all, a hatched grey field with the mark knocked out, the mark itself
-# drawn as hatching, and a torn edge. One of these becomes the pack style, so each has to work
-# on a mark we did not draw, at 120 px.
-ENGRAVE_BARE = Style(
-    name='engrave-bare', version='1.0.0',
-    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
-    tile_radius=0.20, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
-    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
-    edge_rough=0.0, keyline=(0x08, 0x08, 0x08), keyline_width=0.011,
-    glyph_scale=0.66, stroke_ratio=0.011, plate_mode='none',
-    notes='no tile at all: the mark is paper with an ink contour, cut straight onto the wallpaper',
-)
-ENGRAVE_HATCH = Style(
-    name='engrave-hatch', version='1.0.0',
-    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
-    tile_radius=0.20, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
-    hatch_period=0.042, hatch_width=0.026, hatch_angle=132.0, hatch_alpha=1.0,
-    edge_rough=0.010, keyline=(0x08, 0x08, 0x08), keyline_width=0.009,
-    glyph_scale=0.66, stroke_ratio=0.009, cross_hatch=True, mark='knockout',
-    notes='a cross-hatched grey field with the mark knocked out in paper',
-)
-ENGRAVE_TONAL = Style(
-    name='engrave-tonal', version='1.0.0',
-    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
-    tile_radius=0.20, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
-    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
-    edge_rough=0.010, keyline=(0x08, 0x08, 0x08), keyline_width=0.008,
-    glyph_scale=0.66, stroke_ratio=0.008, mark='tonal',
-    notes='the mark itself is hatched, not filled: a tonal engraving of the app mark',
-)
-ENGRAVE_TORN = Style(
-    name='engrave-torn', version='1.0.0',
-    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
-    tile_radius=0.19, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
-    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
-    edge_rough=0.022, keyline=None, keyline_width=None,
-    glyph_scale=0.66, stroke_ratio=0.0, torn=True,
-    notes='a torn paper tile: fibrous edge, no printed contour',
-)
+STYLE_DEFS = _Registry()
 
-STYLE_DEFS = dict({s.name: s for s in (BLUSH, IOS, ENGRAVE, ENGRAVE_INK, ENGRAVE_BARE,
-                                       ENGRAVE_HATCH, ENGRAVE_TONAL, ENGRAVE_TORN)},
-                  **IOS_APP_STYLES)
+_LEGACY = {'BLUSH': 'blush', 'IOS': 'ios', 'ENGRAVE': 'engrave', 'ENGRAVE_INK': 'engrave-ink',
+           'ENGRAVE_BARE': 'engrave-bare', 'ENGRAVE_HATCH': 'engrave-hatch',
+           'ENGRAVE_TONAL': 'engrave-tonal', 'ENGRAVE_TORN': 'engrave-torn'}
+
+
+def __getattr__(name):
+    if name in _LEGACY:
+        return STYLE_DEFS[_LEGACY[name]]
+    if name in ('IOS_APPS', 'IOS_APP_STYLES'):
+        import styles as _styles
+        return getattr(_styles.module('ios'), name)
+    raise AttributeError('module %r has no attribute %r' % (__name__, name))
 
 
 def get(name: str) -> Style:
