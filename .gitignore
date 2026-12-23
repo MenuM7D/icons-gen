@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.sdk/
+*.apk
+*.jks
+dist/
+build/
+*.egg-info/
+sample.png

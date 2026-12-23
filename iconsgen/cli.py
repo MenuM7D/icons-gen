@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""icons-gen command line.
+
+  iconsgen list
+  iconsgen render phone --style engraved --size 144 -o phone.png
+  iconsgen set out/ --style engraved --size 144
+  iconsgen sample -o sample.png
+  iconsgen pack out.apk --keystore ks.jks --ks-pass secret
+  iconsgen gate out.apk --package dev.iconsgen.pack
+"""
+import argparse
+import json
+import os
+import sys
+
+from . import glyphs, styles, pack, gates
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='iconsgen')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+
+    sub.add_parser('list', help='list glyphs and styles')
+
+    r = sub.add_parser('render', help='render one glyph')
+    r.add_argument('name')
+    r.add_argument('--style', default='engraved')
+    r.add_argument('--size', type=int, default=144)
+    r.add_argument('-o', '--out', required=True)
+
+    s = sub.add_parser('set', help='render a whole set')
+    s.add_argument('out')
+    s.add_argument('--style', default='engraved')
+    s.add_argument('--size', type=int, default=144)
+    s.add_argument('--only', nargs='*')
+
+    sm = sub.add_parser('sample', help='build the wallpaper sample sheet')
+    sm.add_argument('-o', '--out', default='sample.png')
+    sm.add_argument('--style', default='engraved')
+    sm.add_argument('--wallpaper')
+
+    p = sub.add_parser('pack', help='build a signed icon-pack APK')
+    p.add_argument('out')
+    p.add_argument('--style', default='engraved')
+    p.add_argument('--size', type=int, default=144)
+    p.add_argument('--package', default='dev.iconsgen.pack')
+    p.add_argument('--label', default='icons-gen')
+    p.add_argument('--version-code', type=int, default=1)
+    p.add_argument('--version-name', default='1.0')
+    p.add_argument('--min-sdk', type=int, default=21)
+    p.add_argument('--target-sdk', type=int, default=33)
+    p.add_argument('--components', help='JSON: {"glyph": [["pkg","activity"], ...]}')
+    p.add_argument('--keystore')
+    p.add_argument('--ks-pass')
+    p.add_argument('--key-alias')
+    p.add_argument('--key-pass')
+    p.add_argument('--sdk')
+
+    g = sub.add_parser('gate', help='run the ship gates on a built APK')
+    g.add_argument('apk')
+    g.add_argument('--package', default='dev.iconsgen.pack')
+    g.add_argument('--min-sdk', type=int, default=21)
+    g.add_argument('--sdk')
+
+    a = ap.parse_args(argv)
+
+    if a.cmd == 'list':
+        print('glyphs:', ', '.join(sorted(glyphs.GLYPHS)))
+        print('styles:', ', '.join(sorted(styles.STYLES)))
+        return 0
+
+    if a.cmd == 'render':
+        styles.render(a.name, a.style, a.size).save(a.out)
+        print('wrote', a.out)
+        return 0
+
+    if a.cmd == 'set':
+        written = pack.build_set(a.out, a.only, a.style, a.size)
+        print('wrote %d icons to %s' % (len(written), a.out))
+        return 0
+
+    if a.cmd == 'sample':
+        from . import sample as sample_mod
+        sample_mod.sheet(a.style, a.out, a.style, wallpaper=a.wallpaper)
+        print('wrote', a.out)
+        return 0
+
+    if a.cmd == 'pack':
+        comps = json.load(open(a.components)) if a.components else {}
+        facts = pack.build_pack(a.out, style=a.style, size=a.size, package=a.package,
+                                label=a.label, version_code=a.version_code,
+                                version_name=a.version_name, min_sdk=a.min_sdk,
+                                target_sdk=a.target_sdk, components=comps,
+                                keystore=a.keystore, ks_pass=a.ks_pass,
+                                key_alias=a.key_alias, key_pass=a.key_pass, sdk=a.sdk)
+        print(json.dumps(facts, indent=2))
+        return 0
+
+    if a.cmd == 'gate':
+        names = list(glyphs.GLYPHS)
+        results = gates.run_all(a.apk, names, a.package, a.min_sdk, a.sdk)
+        bad = 0
+        for name, (ok, msg) in results:
+            print('%-15s %s  %s' % (name, 'PASS' if ok else 'FAIL', msg))
+            bad += 0 if ok else 1
+        return 1 if bad else 0
+
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
