@@ -220,73 +220,66 @@ def render(name, st, size=CANVAS):
     return _compose(np.asarray(field, np.float32) / 255.0, st, size)
 
 
-# Placement: three separate decisions, each measured, so a mark we did not draw still lands
-# where a designer would put it (docs section 5: pointed forms are optically centred, and the
-# test is the marks side by side at the target size, not arithmetic).
-SHARE = 0.66         # the mark's long side as a fraction of the tile, before optical correction
-MARGIN = 0.090       # closest the mark may come to the tile edge, contour included
-REF_COVERAGE = 0.34  # the ink density a mark is assumed to have; dense marks are pulled in
-MAX_SHIFT = 0.100    # furthest the ink's centre of mass may be pulled towards the tile centre
+# Placement: the mark keeps its own framing.
+#
+# The engine does not normalise. A mark arrives in the source tile's coordinates and the tile it
+# is drawn into has the same canvas, so it is placed 1:1: same scale, same position, same
+# symmetry. The only corrections are the two failures a tile can cause, each the smallest one
+# that fixes it: a mark that would overflow the edge is scaled down about its own centre until it
+# fits, and a mark so small it would read as a speck is scaled up to the floor. Nothing else
+# moves, and nothing is centred on its ink centroid - that re-normalisation threw away the
+# source's own framing and turned a full handset into a small one in the middle of the tile.
+SAFE = 0.02          # the closest any part of a mark may come to the tile edge
+MIN_FILL = 0.30      # below this a mark reads as a speck, so it is enlarged to here
 
 
-def placement(art, size, share=SHARE, margin=MARGIN):
-    """Art mask -> (resized mask, top-left offset, the numbers behind them).
-
-    Size: two marks with the same bounding box do not look the same size - a filled disc reads
-    bigger than an outline of the same width - so the dense one is pulled in and the sparse one
-    pushed out by a bounded factor on the ink coverage inside the box.
-
-    Centre: a bounding box is not where a mark looks centred. The ink's centre of mass is moved
-    towards the tile centre, and the mark is then sized so the shifted box still keeps the
-    margin: a mark that cannot be centred without shrinking keeps the margin and takes the
-    smaller size, because a contour touching the cut edge is worse than a small mark.
-    """
+def placement(art, size, safe=SAFE, min_fill=MIN_FILL):
+    """Art mask in source-tile coordinates -> (mask, offset, the numbers behind them)."""
     A = Image.fromarray(art)
     box = A.getbbox()
     if box is None:
         return None, None, None
-    A = A.crop(box)
-    a = np.asarray(A, np.float32) / 255.0
-    ink = a > 0.5
-    coverage = float(ink.mean()) if ink.size else 0.0
-    ys, xs = np.nonzero(ink)
-    ex = (float(xs.mean() + 0.5) / ink.shape[1]) - 0.5 if len(xs) else 0.0
-    ey = (float(ys.mean() + 0.5) / ink.shape[0]) - 0.5 if len(ys) else 0.0
+    W, H = A.size
+    x0, y0, x1, y1 = [v / float(max(W, H)) for v in box]
+    w, h = x1 - x0, y1 - y0
 
-    k_opt = 1.0
-    if coverage > 0:
-        k_opt = float(np.clip((REF_COVERAGE / coverage) ** 0.18, 0.90, 1.10))
+    scale = 1.0
+    reason = 'none'
+    if max(w, h) > 1.0 - 2 * safe:
+        scale = (1.0 - 2 * safe) / max(w, h)
+        reason = 'shrunk to fit'
+    elif max(w, h) < min_fill:
+        scale = min_fill / max(w, h)
+        reason = 'enlarged to the floor'
 
-    m = min(share * k_opt, 1.0 - 2 * margin)
-    for _ in range(3):
-        sx = float(np.clip(-ex * m, -MAX_SHIFT, MAX_SHIFT))
-        sy = float(np.clip(-ey * m, -MAX_SHIFT, MAX_SHIFT))
-        m = min(share * k_opt, 1.0 - 2 * margin - 2 * max(abs(sx), abs(sy)))
+    nw, nh = w * scale, h * scale
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    # only if the box would still cross the edge is the centre moved, and then by the minimum
+    cx2 = min(max(cx, safe + nw / 2.0), 1.0 - safe - nw / 2.0)
+    cy2 = min(max(cy, safe + nh / 2.0), 1.0 - safe - nh / 2.0)
 
-    k = m * size / max(A.size)
-    nw, nh = max(1, int(round(A.size[0] * k))), max(1, int(round(A.size[1] * k)))
-    A = A.resize((nw, nh), Image.LANCZOS)
-    ox = (size - nw) / 2.0 + sx * size
-    oy = (size - nh) / 2.0 + sy * size
-    ox = float(np.clip(ox, size * margin, size - nw - size * margin))
-    oy = float(np.clip(oy, size * margin, size - nh - size * margin))
+    crop = A.crop(box)
+    tw = max(1, int(round(crop.size[0] * scale * size / float(max(W, H)))))
+    th = max(1, int(round(crop.size[1] * scale * size / float(max(W, H)))))
+    crop = crop.resize((tw, th), Image.LANCZOS)
+    ox = int(round(cx2 * size - tw / 2.0))
+    oy = int(round(cy2 * size - th / 2.0))
+    field = Image.new('L', (size, size), 0)
+    field.paste(crop, (ox, oy))
+    info = dict(scale=scale, reason=reason, dx=cx2 - cx, dy=cy2 - cy,
+                src=(x0, y0, x1, y1), out=(cx2 - nw / 2, cy2 - nh / 2, cx2 + nw / 2, cy2 + nh / 2))
+    return field, (ox, oy), info
 
-    info = dict(coverage=coverage, k_opt=k_opt, size=m, dx=sx * size, dy=sy * size,
-                w=nw, h=nh, ex=ex, ey=ey)
-    return A, (int(round(ox)), int(round(oy))), info
 
-
-def art_field(im, size, share=SHARE, margin=MARGIN, info=None):
-    """Real artwork -> an art field in the tile, placed by placement()."""
+def art_field(im, size, info=None):
+    """Real artwork -> an art field in the tile, at the framing its own tile gave it."""
     art = engrave_art.art_mask(im)
-    A, off, meta = placement(art, size, share=share, margin=margin)
+    A, off, meta = placement(art, size)
     if A is None:
         return None
-    field = Image.new('L', (size, size), 0)
-    field.paste(A, off)
     if info is not None:
         info.update(meta)
-    return np.asarray(field, np.float32) / 255.0
+    return np.asarray(A, np.float32) / 255.0
 
 
 def render_art(im, st, size=CANVAS):
@@ -294,7 +287,7 @@ def render_art(im, st, size=CANVAS):
     st.validate()
     if not isinstance(im, Image.Image):
         im = Image.open(im)
-    g = art_field(im, size, st.glyph_scale or 0.66)
+    g = art_field(im, size)
     if g is None:
         return None
     return _compose(g, st, size)
@@ -533,3 +526,42 @@ if __name__ == '__main__':
     b = style_mod.get('engrave-ink')
     print(fit_sheet('/downloads/engrave-fit.png', [a, b]))
     print(icons_sheet('/downloads/engrave-3x.png', [a, b]))
+
+
+# --- the framing gate -------------------------------------------------------------------------
+
+def framing_of(source, st, size=None):
+    """Render a source and measure the mark's framing, with the tile's own contour excluded."""
+    from iconsgen import engrave as _ea, framing as _fr
+    im = source if isinstance(source, Image.Image) else Image.open(source)
+    size = size or max(im.size)
+    tile = render_art(im, st, size)
+    if tile is None:
+        return None, None, None
+    a = np.asarray(tile).astype(int)
+    mark = (np.abs(a[:, :, :3] - np.array(st.ink)).max(2) <= 8) & (a[:, :, 3] > 200)
+    if st.plate_mode == 'solid':
+        mark = mark & ~(_surface(st, size)['band'] > 0.05)
+    src_mask = _fr.despeckle(_ea.art_mask(im) > 0)
+    return tile, _fr.bbox_of(_fr.despeckle(mark)), _fr.bbox_of(src_mask)
+
+
+def gate_framing(style, pairs, tol=None):
+    """Every source must keep its framing through the style. Returns (ok, message)."""
+    from iconsgen import framing as _fr
+    tol = _fr.TOLERANCE if tol is None else tol
+    st = style if hasattr(style, 'plate') else style_mod.get(style)
+    bad, checked = [], 0
+    for source, _rendered in pairs:
+        _, out, src = framing_of(source, st)
+        if src is None or out is None:
+            bad.append('%s: no mark' % getattr(source, 'filename', source))
+            continue
+        ok, msg = _fr.allowed(src, out)
+        if not ok:
+            bad.append('%s: %s' % (getattr(source, 'filename', source), msg))
+        checked += 1
+    if bad:
+        return False, '%d of %d marks broke framing (tolerance %.3f): %s' % (
+            len(bad), checked, tol, '; '.join(bad[:5]))
+    return True, '%d marks kept their source framing within %.3f' % (checked, tol)

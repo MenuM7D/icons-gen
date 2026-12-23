@@ -309,6 +309,43 @@ rather than filled) and `engrave-torn` (paper tile with a fibrous torn edge and 
 contour). Each is a different mechanism, not a recolour, and each is a `Style`, so the pass reads
 nothing but the style.
 
+**Framing: a mark keeps its own.** The first cut of this style normalised every mark to a fixed
+share of the tile (`0.66 x k`, `k` 0.90-1.10 by ink density) and then moved it so the ink centroid
+sat on the tile centre. That is a global re-normalisation, and it threw away what every source
+icon had already decided. Measured against the pack's own artwork on the phone icon it left the
+handset at 0.81 of its source size (bounding box 0.573 -> 0.464 of the tile) and at 53% of its
+ink area (0.133 -> 0.070). Across the twelve sampled drawables the scale ran 0.78-1.06, and each
+mark was re-centred on its own ink instead of staying where its source put it.
+
+The rule now, and the only thing the engine may do to a mark:
+
+- the mark goes into the tile at 1:1, in its own source-tile coordinates. Its scale, position and
+  symmetry are the source's, not the style's;
+- two corrections are allowed, each the smallest that fixes a real problem: shrink about its own
+  centre if the box would cross the safe edge (`SAFE = 0.02` of the tile), and enlarge to
+  `MIN_FILL = 0.30` if the mark is a speck with no presence at drawer size. Then the minimum shift
+  that keeps the box inside the safe area, and nothing else. No centroid pull, no target size.
+
+`iconsgen/framing.py` measures it. `allowed()` compares the mark's box in the source with its box
+in the rendered tile and refuses a fill change larger than `TOLERANCE = 0.02` that no bound
+justifies, and any centre movement. Both masks are despeckled first: three of the pack's own
+drawables carry 1 px debris in a corner, and a speck that a rounded tile then cuts away is not the
+mark shrinking. `passes/engrave_pass.py` exposes `framing_of` and
+`gate_framing`; `scripts/framing_gate.py <style> <artwork-dir> [count]` runs it over a directory of
+source artwork; `scripts/preflight.sh` runs it whenever an artwork directory is given; and
+`.github/workflows/ci.yml` runs it on synthetic fixtures from `tests/make_fixtures.py` in its own
+"framing gate" step. The rule is carried by the pass, the gate, preflight and CI, not by this
+paragraph.
+
+Measured on the pack's own artwork: all 13 sampled drawables and the five custom tiles come out at
+scale 1.000 with a centre shift of 0.000.
+
+**The tile's own corner.** The pack's tiles are rounded rectangles at radius 0.400: the best fit
+over five tiles at their own sizes is 0.400, IoU 0.986 against the pack's own alpha, where 0.20
+scores 0.887. The style uses 0.400 so a new tile has the same corner as the tile it replaces. (An
+earlier measurement in this project said 0.41-0.43, read off the top row's chord; the fit is the
+better measure.)
+
 Measured on real source artwork rather than on drawn glyphs, at the pack's own sizes (144 and 192):
 render 0.009-0.011 s per icon, which is about 7 minutes single-core for 48,106; PNG at
 `compress_level=6` is 12.0 KB per icon as RGBA (593 MB for the set) and 2.8-3.4 KB at 8-32

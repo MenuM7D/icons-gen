@@ -13,6 +13,9 @@ echo "== style $STYLE"
 python -m iconsgen.cli style check "$STYLE"
 
 if [ -n "$ART" ]; then
+  echo "== framing gate"
+  python3 scripts/framing_gate.py "$STYLE" "$ART" 24
+
   echo "== preview"
   python -m iconsgen.cli style preview "$STYLE" --src "$ART" --count 8 -o /tmp/preflight-preview.png
   echo "== style tokens on real artwork"

@@ -272,7 +272,7 @@ ENGRAVE = Style(
     name='engrave', version='1.0.0',
     plate=(0xE8, 0xE8, 0xE8), plate_alpha=255,     # the paper: its second commonest bin, 7.9%
     ink=(0x08, 0x08, 0x08),                        # the ink: its commonest bin, 51.7%
-    tile_radius=0.20,
+    tile_radius=0.400,                             # the pack's own corner: best rounded-rect fit over 5 tiles, IoU 0.986
     frame_color=(0x08, 0x08, 0x08),
     edge='soft',
     grain=True,
@@ -291,7 +291,7 @@ ENGRAVE_INK = Style(
     name='engrave-ink', version='1.0.0',
     plate=(0x08, 0x08, 0x08), plate_alpha=255,
     ink=(0xE8, 0xE8, 0xE8),
-    tile_radius=0.20,
+    tile_radius=0.400,
     frame_color=(0xE8, 0xE8, 0xE8),
     edge='soft',
     grain=True,

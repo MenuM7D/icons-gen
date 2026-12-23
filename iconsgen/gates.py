@@ -130,3 +130,13 @@ def style_gates(style_name, art_paths, shipped_paths=None, engine=None):
     if shipped_paths:
         gates.append(('palette-storage', gate_palette(shipped_paths)))
     return gates
+
+
+def gate_framing(style, pairs, tol=None):
+    """A mark keeps its own framing: see iconsgen/framing.py and docs section 13.
+
+    Lives in the engrave pass because the pass owns the measurement (it has to exclude the tile's
+    own printed contour); this wrapper is what preflight and CI call.
+    """
+    from passes import engrave_pass
+    return engrave_pass.gate_framing(style, pairs, tol)

@@ -72,24 +72,55 @@ def mark_from_illustration(im):
     return (card & ~erode(card, 7)) | (card & (chroma > 45))
 
 
+ADAPTIVE = 72.0 / 108.0   # Android's adaptive icon: the visible area is the centre 72 of 108 dp
+
+
+def frame_adaptive(mask, size=SIZE):
+    """An adaptive foreground, framed the way the launcher frames it: the centre 72/108, scaled."""
+    m = Image.fromarray((mask * 255).astype(np.uint8))
+    w, h = m.size
+    cw, ch = int(round(w * ADAPTIVE)), int(round(h * ADAPTIVE))
+    x0, y0 = (w - cw) // 2, (h - ch) // 2
+    return np.asarray(m.crop((x0, y0, x0 + cw, y0 + ch)).resize((size, size), Image.LANCZOS)) > 127
+
+
+def frame_tile(mask, size=SIZE):
+    """A source that is already a launcher tile: its own framing, scaled to the canvas."""
+    m = Image.fromarray((mask * 255).astype(np.uint8))
+    return np.asarray(m.resize((size, size), Image.LANCZOS)) > 127
+
+
 def place_layers(masks, size=SIZE):
-    """Place a group of layers as one mark: one crop, one scale, one offset for all of them."""
+    """Place a group of layers as one mark: one crop, one scale, one offset for all of them.
+
+    The geometry comes from E.placement, which returns the placed union on the canvas; the layers
+    are cut to that union's source box and pasted into the union's placed box, so a layer can
+    never be scaled differently from the mark it belongs to. (An earlier version scaled each crop
+    to the canvas width instead of the placed width, which blew every mark up to the tile edge and
+    cut it off.)
+    """
     union = np.zeros_like(masks[0], bool)
     for m in masks:
         union |= m
     A, off, info = E.placement((union.astype(np.uint8)) * 255, size)
     if A is None:
         raise ValueError('empty mark')
-    ys, xs = np.where(union)
-    box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
-    k = A.size[0] / (box[2] - box[0])
+    info['coverage'] = float(union.mean())
+    placed = np.asarray(A) > 0
+    ys, xs = np.nonzero(placed)
+    dst = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+    ys, xs = np.nonzero(union)
+    src = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+    tw, th = dst[2] - dst[0], dst[3] - dst[1]
     out = []
     for m in masks:
-        crop = Image.fromarray((m[box[1]:box[3], box[0]:box[2]] * 255).astype(np.uint8))
-        crop = crop.resize((A.size[0], max(1, int(round(crop.size[1] * k)))), Image.LANCZOS)
+        crop = Image.fromarray((m[src[1]:src[3], src[0]:src[2]] * 255).astype(np.uint8))
+        crop = crop.resize((tw, th), Image.LANCZOS)
         field = Image.new('L', (size, size), 0)
-        field.paste(crop, off)
+        field.paste(crop, (dst[0], dst[1]))
         out.append(np.asarray(field, np.float32) / 255.0)
+    info['placed_box'] = dst
+    info['src_box'] = src
     return out, info
 
 
@@ -127,17 +158,19 @@ def main(src, dst):
     open('/tmp/nexora_flat.svg', 'w').write(nexora_svg)
 
     jobs = {
-        'dfast': ([dfast_main, dfast_tone], True),
-        'gravity': ([mark_from_illustration(Image.open(os.path.join(src, 'gravity_foreground.png')))], False),
-        'instinct': ([mark_from_dark(Image.open(os.path.join(src, 'instinct_icon.png')))], False),
-        'andcode': ([mark_from_bright(Image.open(os.path.join(src, 'andcode.png')))], False),
-        'nexora': ([mark_from_alpha(render_svg('/tmp/nexora_flat.svg'))], False),
+        'dfast': ([frame_adaptive(dfast_main), frame_adaptive(dfast_tone)], True),
+        'gravity': ([frame_adaptive(mark_from_illustration(
+            Image.open(os.path.join(src, 'gravity_foreground.png'))))], False),
+        'instinct': ([frame_tile(mark_from_dark(Image.open(os.path.join(src, 'instinct_icon.png'))))], False),
+        'andcode': ([frame_tile(mark_from_bright(Image.open(os.path.join(src, 'andcode.png'))))], False),
+        'nexora': ([frame_adaptive(mark_from_alpha(render_svg('/tmp/nexora_flat.svg')))], False),
     }
     for name, (masks, two_tone) in jobs.items():
         layers, info = place_layers(masks, SIZE)
         tile = compose(layers[0], layers[1] if two_tone and len(layers) > 1 else None, st, SIZE)
         tile.save(os.path.join(dst, '%s_144.png' % name), 'PNG', compress_level=6)
-        print('%-9s size %.3f  coverage %.2f  tone %s' % (name, info['size'], info['coverage'], two_tone))
+        print('%-9s scale %.3f (%s)  coverage %.2f  tone %s'
+              % (name, info['scale'], info['reason'], info.get('coverage', -1), two_tone))
 
 
 if __name__ == '__main__':
