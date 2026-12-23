@@ -1,0 +1,163 @@
+"""A style is the single source of truth for how a set looks.
+
+One Style object holds every decision that can differ between two styles and nothing that can
+differ between two icons. The engine renders an icon from (artwork, Style); it never reads a
+per-icon colour, radius or accent.
+
+`STYLES` in styles.py is the older, engraved-only shape and stays for the engraved pass. This
+module is the general model: a validated, versioned style that can carry any palette, and the
+tokens the engine needs, derived in one place.
+
+Rules this module enforces (docs/icon-design.md, section 11):
+
+- every token present and inside its range;
+- one accent, one position, one size, or none at all;
+- the plate and the ink must reach 4.5:1 contrast (Carbon: icons pass the same ratio as text);
+- the frame is not a style token beyond its colour: the ring geometry is the engine's constant.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Optional, Tuple
+
+RGB = Tuple[int, int, int]
+
+MIN_CONTRAST = 4.5
+MIN_PLATE_ALPHA = 0      # a style may be translucent on purpose; 0 is legal, see the doc
+FRAME_RADIUS = 0.237     # the engine's constant; a style cannot move it
+FRAME_STROKE = 2
+
+
+def luminance(c: RGB) -> float:
+    def channel(v: int) -> float:
+        v = v / 255.0
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = c
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def contrast(a: RGB, b: RGB) -> float:
+    la, lb = luminance(a), luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+class StyleError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Style:
+    name: str
+    version: str
+    plate: RGB
+    plate_alpha: int
+    ink: RGB
+    tile_radius: float
+    frame_color: RGB
+    grain: bool = False
+    accent: Optional[RGB] = None
+    accent_at: Optional[Tuple[float, float, float]] = None   # x, y, radius as fractions of the tile
+    glyph_scale: Optional[float] = None                       # drawn art only; extracted art ignores it
+    stroke_ratio: Optional[float] = None                      # declared line weight as a fraction of the canvas
+    notes: str = ''
+
+    # -- validation ---------------------------------------------------------------------------
+    def validate(self) -> 'Style':
+        problems = []
+        for name, rgb in (('plate', self.plate), ('ink', self.ink), ('frame_color', self.frame_color)):
+            if not (isinstance(rgb, tuple) and len(rgb) == 3 and all(isinstance(v, int) and 0 <= v <= 255 for v in rgb)):
+                problems.append('%s must be an (r, g, b) tuple of ints 0-255, got %r' % (name, rgb))
+        if not isinstance(self.plate_alpha, int) or not (MIN_PLATE_ALPHA <= self.plate_alpha <= 255):
+            problems.append('plate_alpha must be an int 0-255, got %r' % (self.plate_alpha,))
+        if not (0.0 < self.tile_radius <= 0.5):
+            problems.append('tile_radius must be a fraction of the tile in (0, 0.5], got %r' % (self.tile_radius,))
+        if self.accent is not None:
+            if not (isinstance(self.accent, tuple) and len(self.accent) == 3):
+                problems.append('accent must be an (r, g, b) tuple or None')
+            if self.accent_at is None:
+                problems.append('an accent needs a position: accent_at=(x, y, radius) in tile fractions')
+            else:
+                x, y, r = self.accent_at
+                if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+                    problems.append('accent position must be inside the tile, got %r' % (self.accent_at,))
+                if not (0.0 < r <= 0.1):
+                    problems.append('accent radius must be a small fraction of the tile, got %r' % (r,))
+        elif self.accent_at is not None:
+            problems.append('accent_at is set but accent is None')
+        if self.glyph_scale is not None and not (0.0 < self.glyph_scale <= 1.0):
+            problems.append('glyph_scale must be a fraction in (0, 1], got %r' % (self.glyph_scale,))
+        if not problems:
+            ratio = contrast(self.ink, self.plate)
+            if ratio < MIN_CONTRAST:
+                problems.append('ink on plate is %.2f:1, below the %.1f:1 floor' % (ratio, MIN_CONTRAST))
+        if problems:
+            raise StyleError('style %r is not valid:\n  - %s' % (self.name, '\n  - '.join(problems)))
+        return self
+
+    # -- derived facts ------------------------------------------------------------------------
+    @property
+    def ink_contrast(self) -> float:
+        return contrast(self.ink, self.plate)
+
+    @property
+    def accent_contrast(self) -> Optional[float]:
+        return contrast(self.accent, self.plate) if self.accent else None
+
+    @property
+    def stroke_share(self) -> Optional[float]:
+        """Line weight as a share of the canvas, the number that compares across styles."""
+        return self.stroke_ratio
+
+    def ring_visible(self) -> bool:
+        """The engine's frame sits at FRAME_RADIUS; a tile radius above it swallows the ring."""
+        return self.tile_radius < FRAME_RADIUS
+
+    # -- engine tokens ------------------------------------------------------------------------
+    def engine_style(self, tile_px: int = 144) -> dict:
+        """The dict engine.render() takes. Nothing else may build one."""
+        self.validate()
+        st = dict(radius=self.tile_radius, period=0.055, width=0.016, carve=0.024, ring=5,
+                  plate_rgb=self.plate, ink_rgb=self.ink, grain=self.grain)
+        if self.accent:
+            x, y, r = self.accent_at
+            st['dot'] = (x, y, r, self.accent)
+        return st
+
+    def engine_frame(self) -> dict:
+        return dict(rings=[(FRAME_RADIUS, FRAME_STROKE)], color=self.frame_color)
+
+    def describe(self) -> str:
+        bits = ['%s@%s' % (self.name, self.version),
+                'plate #%02X%02X%02X at %d%%' % (self.plate + (round(self.plate_alpha / 255 * 100),)),
+                'ink #%02X%02X%02X (%.2f:1)' % (self.ink + (self.ink_contrast,)),
+                'radius %.3f' % self.tile_radius]
+        if self.accent:
+            bits.append('accent #%02X%02X%02X (%.2f:1)' % (self.accent + (self.accent_contrast,)))
+        if self.stroke_ratio:
+            bits.append('stroke %.2f%% of canvas' % (100 * self.stroke_ratio))
+        if not self.ring_visible():
+            bits.append('frame ring on the tile edge')
+        return ', '.join(bits)
+
+
+BLUSH = Style(
+    name='blush', version='1.0.0',
+    plate=(0xFE, 0xD2, 0xDE), plate_alpha=250,
+    ink=(0x10, 0x03, 0x04),
+    tile_radius=0.235,
+    frame_color=(0x10, 0x03, 0x04),
+    grain=False,
+    accent=(0xB9, 0x05, 0x13), accent_at=(0.855, 0.145, 0.028),
+    stroke_ratio=3.2 / 144,
+    notes='pale blush plate, near-black ink, one crimson dot; the ring lands on the tile edge',
+)
+
+STYLE_DEFS = {s.name: s for s in (BLUSH,)}
+
+
+def get(name: str) -> Style:
+    try:
+        return STYLE_DEFS[name].validate()
+    except KeyError:
+        raise StyleError('unknown style %r; known: %s' % (name, ', '.join(sorted(STYLE_DEFS))))
