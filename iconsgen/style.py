@@ -55,6 +55,7 @@ class Style:
     ink: RGB
     tile_radius: float
     frame_color: RGB
+    edge: str = 'ring'          # 'ring' stamps the engine frame; 'soft' ends the tile at the plate
     grain: bool = False
     accent: Optional[RGB] = None
     accent_at: Optional[Tuple[float, float, float]] = None   # x, y, radius as fractions of the tile
@@ -70,6 +71,8 @@ class Style:
                 problems.append('%s must be an (r, g, b) tuple of ints 0-255, got %r' % (name, rgb))
         if not isinstance(self.plate_alpha, int) or not (MIN_PLATE_ALPHA <= self.plate_alpha <= 255):
             problems.append('plate_alpha must be an int 0-255, got %r' % (self.plate_alpha,))
+        if self.edge not in ('ring', 'soft'):
+            problems.append("edge must be 'ring' or 'soft', got %r" % (self.edge,))
         if not (0.0 < self.tile_radius <= 0.5):
             problems.append('tile_radius must be a fraction of the tile in (0, 0.5], got %r' % (self.tile_radius,))
         if self.accent is not None:
@@ -110,7 +113,12 @@ class Style:
         return self.stroke_ratio
 
     def ring_visible(self) -> bool:
-        """The engine's frame sits at FRAME_RADIUS; a tile radius above it swallows the ring."""
+        """The engine's frame sits at FRAME_RADIUS; a tile radius above it swallows the ring.
+
+        A style with a soft edge has no frame at all, so no ring is visible by definition.
+        """
+        if self.edge == 'soft':
+            return False
         return self.tile_radius < FRAME_RADIUS
 
     # -- engine tokens ------------------------------------------------------------------------
@@ -125,6 +133,9 @@ class Style:
         return st
 
     def engine_frame(self) -> dict:
+        """The frame layer for this style: the constant ring, or nothing for a soft edge."""
+        if self.edge == 'soft':
+            return dict(rings=[], color=self.frame_color)
         return dict(rings=[(FRAME_RADIUS, FRAME_STROKE)], color=self.frame_color)
 
     def describe(self) -> str:
@@ -136,13 +147,15 @@ class Style:
             bits.append('accent #%02X%02X%02X (%.2f:1)' % (self.accent + (self.accent_contrast,)))
         if self.stroke_ratio:
             bits.append('stroke %.2f%% of canvas' % (100 * self.stroke_ratio))
-        if not self.ring_visible():
+        if self.edge == 'soft':
+            bits.append('soft edge, no ring')
+        elif not self.ring_visible():
             bits.append('frame ring on the tile edge')
         return ', '.join(bits)
 
 
 BLUSH = Style(
-    name='blush', version='1.0.0',
+    name='blush', version='1.1.0',
     plate=(0xFE, 0xD2, 0xDE), plate_alpha=250,
     ink=(0x10, 0x03, 0x04),
     tile_radius=0.235,
@@ -150,7 +163,9 @@ BLUSH = Style(
     grain=False,
     accent=(0xB9, 0x05, 0x13), accent_at=(0.855, 0.145, 0.028),
     stroke_ratio=3.2 / 144,
-    notes='pale blush plate, near-black ink, one crimson dot; the ring lands on the tile edge',
+    edge='soft',
+    notes='pale blush plate, near-black ink, one crimson dot; the tile ends at a soft edge, '
+          'no ring and no hairline',
 )
 
 STYLE_DEFS = {s.name: s for s in (BLUSH,)}

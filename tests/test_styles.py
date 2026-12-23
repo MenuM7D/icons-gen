@@ -23,10 +23,19 @@ def test_engine_tokens_carry_the_style_and_nothing_else():
     assert toks['radius'] == st.tile_radius
 
 
-def test_frame_is_the_engine_constant_not_a_style_choice():
+def test_a_soft_edge_style_carries_no_frame_ring():
     st = S.get('blush')
-    frame = st.engine_frame()
-    assert frame['rings'] == [(S.FRAME_RADIUS, S.FRAME_STROKE)]
+    assert st.edge == 'soft'
+    assert st.engine_frame()['rings'] == []
+    assert st.ring_visible() is False
+    assert 'soft edge, no ring' in st.describe()
+
+
+def test_a_ring_style_still_gets_the_engine_constant():
+    st = S.Style(name='ringy', version='1', plate=(0xFE, 0xD2, 0xDE), plate_alpha=255,
+                 ink=(0x10, 0x03, 0x04), tile_radius=0.2, frame_color=(0x10, 0x03, 0x04))
+    assert st.engine_frame()['rings'] == [(S.FRAME_RADIUS, S.FRAME_STROKE)]
+    assert st.ring_visible() is True
 
 
 def test_ink_below_the_contrast_floor_is_rejected():
