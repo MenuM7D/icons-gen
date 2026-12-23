@@ -8,7 +8,7 @@ art is thick enough. The glyph is never redrawn, so the icon stays recognisable.
 import numpy as np
 from PIL import Image, ImageFilter
 
-from .styles import WOOD, INK, _hatch_rect, STYLES
+from .styles import WOOD, INK, _hatch_rect, STYLES, rim_band, stamp_frame
 
 
 def art_mask(im, dilate=0):
@@ -18,7 +18,10 @@ def art_mask(im, dilate=0):
     lum = rgb.mean(2)
     bg = np.asarray(Image.fromarray(lum.astype(np.uint8)).filter(
         ImageFilter.GaussianBlur(5))).astype(np.float32)
-    art = ((((lum - bg) > 22) | (lum > 130)) & (al > 40)).astype(np.uint8) * 255
+    art = (((lum - bg) > 22) | (lum > 130)) & (al > 40)
+    # a source that has a tile rim of its own must not leave a second ring behind
+    art &= ~rim_band(im.size)
+    art = art.astype(np.uint8) * 255
     if dilate:
         art = np.asarray(Image.fromarray(art).filter(ImageFilter.MaxFilter(2 * dilate + 1)))
     return art
@@ -55,4 +58,4 @@ def engrave(im, style='engraved'):
     g = (art > 0) & P
     out[g] = INK + (255,)
     out[g & grain & thick] = WOOD + (255,)
-    return Image.fromarray(out, 'RGBA')
+    return stamp_frame(Image.fromarray(out, 'RGBA'))
