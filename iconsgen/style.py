@@ -72,6 +72,10 @@ class Style:
     edge_rough: float = 0.0                 # how far the cut wanders from the ideal path
     keyline: Optional[RGB] = None           # the printed contour, drawn inside the cut edge
     keyline_width: Optional[float] = None
+    plate_mode: str = 'solid'               # 'solid' prints a tile; 'none' carves the mark on the wallpaper
+    mark: str = 'solid'                     # 'solid' ink, 'tonal' hatch lines, 'knockout' paper through the field
+    cross_hatch: bool = False               # a second hatch at right angles, for a grey field
+    torn: bool = False                      # a fibrous torn edge instead of the stepped cut
     notes: str = ''
 
     # -- validation ---------------------------------------------------------------------------
@@ -122,6 +126,12 @@ class Style:
                 problems.append('a keyline needs keyline_width in (0, 0.05] of the tile, got %r' % (self.keyline_width,))
         elif self.keyline_width is not None:
             problems.append('keyline_width is set but keyline is None')
+        if self.plate_mode not in ('solid', 'none'):
+            problems.append("plate_mode must be 'solid' or 'none', got %r" % (self.plate_mode,))
+        if self.mark not in ('solid', 'tonal', 'knockout'):
+            problems.append("mark must be 'solid', 'tonal' or 'knockout', got %r" % (self.mark,))
+        if self.mark == 'knockout' and self.plate_mode == 'none':
+            problems.append('a knockout mark needs a plate to be knocked out of')
         if not problems:
             ratio = contrast(self.ink, self.plate)
             if ratio < self.contrast_floor:
@@ -294,7 +304,51 @@ ENGRAVE_INK = Style(
           'half of the wallpaper',
 )
 
-STYLE_DEFS = dict({s.name: s for s in (BLUSH, IOS, ENGRAVE, ENGRAVE_INK)}, **IOS_APP_STYLES)
+
+# Four more treatments of the same measurements, each a different mechanism rather than a
+# recolour: no plate at all, a hatched grey field with the mark knocked out, the mark itself
+# drawn as hatching, and a torn edge. One of these becomes the pack style, so each has to work
+# on a mark we did not draw, at 120 px.
+ENGRAVE_BARE = Style(
+    name='engrave-bare', version='1.0.0',
+    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
+    tile_radius=0.20, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
+    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
+    edge_rough=0.0, keyline=(0x08, 0x08, 0x08), keyline_width=0.011,
+    glyph_scale=0.66, stroke_ratio=0.011, plate_mode='none',
+    notes='no tile at all: the mark is paper with an ink contour, cut straight onto the wallpaper',
+)
+ENGRAVE_HATCH = Style(
+    name='engrave-hatch', version='1.0.0',
+    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
+    tile_radius=0.20, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
+    hatch_period=0.042, hatch_width=0.026, hatch_angle=132.0, hatch_alpha=1.0,
+    edge_rough=0.010, keyline=(0x08, 0x08, 0x08), keyline_width=0.009,
+    glyph_scale=0.66, stroke_ratio=0.009, cross_hatch=True, mark='knockout',
+    notes='a cross-hatched grey field with the mark knocked out in paper',
+)
+ENGRAVE_TONAL = Style(
+    name='engrave-tonal', version='1.0.0',
+    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
+    tile_radius=0.20, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
+    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
+    edge_rough=0.010, keyline=(0x08, 0x08, 0x08), keyline_width=0.008,
+    glyph_scale=0.66, stroke_ratio=0.008, mark='tonal',
+    notes='the mark itself is hatched, not filled: a tonal engraving of the app mark',
+)
+ENGRAVE_TORN = Style(
+    name='engrave-torn', version='1.0.0',
+    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255, ink=(0x08, 0x08, 0x08),
+    tile_radius=0.19, frame_color=(0x08, 0x08, 0x08), edge='soft', grain=True,
+    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
+    edge_rough=0.022, keyline=None, keyline_width=None,
+    glyph_scale=0.66, stroke_ratio=0.0, torn=True,
+    notes='a torn paper tile: fibrous edge, no printed contour',
+)
+
+STYLE_DEFS = dict({s.name: s for s in (BLUSH, IOS, ENGRAVE, ENGRAVE_INK, ENGRAVE_BARE,
+                                       ENGRAVE_HATCH, ENGRAVE_TONAL, ENGRAVE_TORN)},
+                  **IOS_APP_STYLES)
 
 
 def get(name: str) -> Style:

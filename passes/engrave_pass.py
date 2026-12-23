@@ -31,6 +31,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from iconsgen import engrave as engrave_art  # noqa: E402
 from iconsgen import glyphlib, glyphs, style as style_mod  # noqa: E402
 
 SS = 4                  # mask supersample, same convention as the engine
@@ -99,6 +100,23 @@ def cut_coverage(size, radius, rough, seed=NOISE_SEED):
     return np.clip(np.asarray(keep, np.float32) / 255.0, 0.0, 1.0)
 
 
+def torn_coverage(size, radius, rough, seed=NOISE_SEED):
+    """A fibrous torn edge: high-frequency, unquantised, no clean steps anywhere."""
+    S = (size * SS, size * SS)
+    m = Image.new('L', S, 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, S[0] - 1, S[1] - 1],
+                                        radius=int(radius * max(S)), fill=255)
+    cov = np.asarray(m.resize((size, size), Image.BOX)).astype(np.float32) / 255.0
+    amp = rough * size
+    soft = np.asarray(Image.fromarray((cov * 255).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(max(0.6, amp * 0.9))), np.float32) / 255.0
+    n = _noise(size, seed=seed ^ 0xBEEF)
+    fine = _noise(size, seed=seed ^ 0xF00D)
+    keep = (soft > (0.5 + (n - 0.5) * 0.5 + (fine - 0.5) * 0.35)) | (soft > 0.90)
+    keep = Image.fromarray((keep * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.4))
+    return np.clip(np.asarray(keep, np.float32) / 255.0, 0.0, 1.0)
+
+
 def _erode(a, px):
     k = max(1, int(round(px)))
     m = Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(2 * k + 1))
@@ -106,6 +124,72 @@ def _erode(a, px):
 
 
 # --- the icon ---------------------------------------------------------------------------------
+
+def _compose(g, st, size):
+    """An art field in [0,1] -> the engraved tile. Shared by glyphs and by real artwork."""
+    paper = np.array(st.plate, np.float32)
+    ink = np.array(st.ink, np.float32)
+    key = np.array(st.keyline if st.keyline is not None else st.ink, np.float32)
+
+    if st.plate_mode == 'none':
+        cov = np.zeros((size, size), np.float32)
+    elif st.torn:
+        cov = torn_coverage(size, st.tile_radius, st.edge_rough)
+    else:
+        cov = cut_coverage(size, st.tile_radius, st.edge_rough)
+
+    lines = hatch(size, st.hatch_period, st.hatch_width, st.hatch_angle)
+    if st.cross_hatch:
+        lines = np.maximum(lines, hatch(size, st.hatch_period, st.hatch_width,
+                                        st.hatch_angle + 90.0, phase=0.5))
+
+    col = np.zeros((size, size, 3), np.float32)
+    alpha = np.zeros((size, size), np.float32)
+
+    if st.plate_mode == 'solid':
+        hc = (lines * st.hatch_alpha)[..., None]
+        col = paper * (1 - hc) + ink * hc
+        alpha = cov.copy()
+        gc = g[..., None]
+        if st.mark == 'solid':
+            # the mark, then the engraver cuts the hatch back through it where it is thick
+            col = col * (1 - gc) + ink * gc
+            thick = _erode(g, CARVE * size) > 0.5
+            col[thick & (lines > 0.5)] = paper
+        elif st.mark == 'knockout':
+            # the field is the ink, the mark is the paper showing through it
+            col = col * (1 - gc) + paper * gc
+        elif st.mark == 'tonal':
+            # the mark is not filled: it is drawn in hatching, inside its own contour
+            col[(g > 0.5) & (lines > 0.5)] = ink
+            band = np.clip(g - _erode(g, st.keyline_width * size), 0.0, 1.0)
+            bc = band[..., None]
+            col = col * (1 - bc) + key * bc
+    else:
+        # no tile: the mark is paper, cut straight onto whatever is behind it
+        gc = g[..., None]
+        col = paper * gc
+        alpha = g.copy()
+        band = np.clip(g - _erode(g, st.keyline_width * size), 0.0, 1.0)
+        bc = band[..., None]
+        col = col * (1 - bc) + key * bc
+        alpha = np.maximum(alpha, band)
+
+    # the printed contour, inside the cut edge
+    if st.keyline is not None and st.plate_mode == 'solid':
+        band = np.clip(cov - _erode(cov, st.keyline_width * size), 0.0, 1.0)
+        # the contour is inked by hand, so its weight is uneven: the same cut field thins it
+        band = band * (0.70 + 0.30 * _noise(size, seed=NOISE_SEED ^ 0x5A5A))
+        # the contour is printed, so it breaks where the ink did not take
+        band = band * (_noise(size, seed=NOISE_SEED ^ 0x1234) > 0.18)
+        bc = band[..., None]
+        col = col * (1 - bc) + key * bc
+
+    out = np.zeros((size, size, 4), np.uint8)
+    out[:, :, :3] = np.clip(col, 0, 255).astype(np.uint8)
+    out[:, :, 3] = np.clip(alpha * 255, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, 'RGBA')
+
 
 def render(name, st, size=CANVAS):
     """Glyph + engrave style -> RGBA tile at `size`."""
@@ -117,39 +201,40 @@ def render(name, st, size=CANVAS):
     field = Image.new('L', (size, size), 0)
     off = (size - mask.size[0]) // 2
     field.paste(mask, (off, off))
-    g = np.asarray(field, np.float32) / 255.0
+    return _compose(np.asarray(field, np.float32) / 255.0, st, size)
 
-    cov = cut_coverage(size, st.tile_radius, st.edge_rough)
-    lines = hatch(size, st.hatch_period, st.hatch_width, st.hatch_angle)
 
-    plate = np.array(st.plate, np.float32)
-    ink = np.array(st.ink, np.float32)
+def art_field(im, size, share=0.66):
+    """Real artwork -> an art field in the tile.
 
-    # the paper, hatched
-    hc = (lines * st.hatch_alpha)[..., None]
-    col = plate * (1 - hc) + ink * hc
-    # the glyph
-    gc = g[..., None]
-    col = col * (1 - gc) + ink * gc
-    # the engraver cuts the hatch back through the glyph where it is thick enough to take a line
-    thick = _erode(g, CARVE * size) > 0.5
-    cut = thick & (lines > 0.5)
-    col[cut] = plate
-    # the printed contour, inside the cut edge
-    if st.keyline is not None:
-        band = np.clip(cov - _erode(cov, st.keyline_width * size), 0.0, 1.0)
-        # the contour is inked by hand, so its weight is uneven: the same cut field thins it
-        band = band * (0.70 + 0.30 * _noise(size, seed=NOISE_SEED ^ 0x5A5A))
-        # the contour is printed, so it breaks where the ink did not take
-        breaks = _noise(size, seed=NOISE_SEED ^ 0x1234) > 0.18
-        band = band * breaks
-        bc = band[..., None]
-        col = col * (1 - bc) + np.array(st.keyline, np.float32) * bc
+    The mask is the same one the 48,106-icon rebuild used: bright pixels plus anything that
+    stands out from its own blur, with the source tile's own rim ignored. It is cropped to the
+    mark, then set to `share` of the canvas, so a source that fills its tile and one that floats
+    small both land at the same optical size.
+    """
+    art = engrave_art.art_mask(im)
+    A = Image.fromarray(art)
+    box = A.getbbox()
+    if box is None:
+        return None
+    A = A.crop(box)
+    w, h = A.size
+    k = (size * share) / max(w, h)
+    A = A.resize((max(1, int(round(w * k))), max(1, int(round(h * k)))), Image.LANCZOS)
+    field = Image.new('L', (size, size), 0)
+    field.paste(A, ((size - A.size[0]) // 2, (size - A.size[1]) // 2))
+    return np.asarray(field, np.float32) / 255.0
 
-    out = np.zeros((size, size, 4), np.uint8)
-    out[:, :, :3] = np.clip(col, 0, 255).astype(np.uint8)
-    out[:, :, 3] = np.clip(cov * 255, 0, 255).astype(np.uint8)
-    return Image.fromarray(out, 'RGBA')
+
+def render_art(im, st, size=CANVAS):
+    """A real source icon (the pack's own artwork) -> an engraved tile, or None if it has no art."""
+    st.validate()
+    if not isinstance(im, Image.Image):
+        im = Image.open(im)
+    g = art_field(im, size, st.glyph_scale or 0.66)
+    if g is None:
+        return None
+    return _compose(g, st, size)
 
 
 # --- sheets -----------------------------------------------------------------------------------
@@ -236,6 +321,63 @@ def icons_sheet(out_path, styles, cell=360, cols=4, pad=26, backdrop=(122, 122, 
             y = y0 + 50 + (i // cols) * (cell + pad + 22)
             canvas.paste(im, (x, y), im)
             _label(d, (x + 4, y + cell + 3), name, f)
+    canvas.save(out_path)
+    return out_path, canvas.size
+
+
+def treatments_sheet(out_path, styles, art='/tmp/real/whatsapp.png', name='whatsapp',
+                     wallpaper=WALLPAPER, big=360, strip=(720, 360), strip_y=380,
+                     backdrop=(122, 122, 122)):
+    """One row per treatment: the mark at 3x, and the same mark at true size on the real wallpaper."""
+    src = Image.open(art)
+    wp = Image.open(wallpaper).convert('RGB')
+    band = wp.crop((0, strip_y, strip[0], strip_y + strip[1]))
+    pad = 18
+    head = 30
+    W = big + pad + strip[0] + pad * 2
+    H = head + pad + len(styles) * (strip[1] + 34 + pad)
+    canvas = Image.new('RGB', (W, H), backdrop)
+    d = ImageDraw.Draw(canvas)
+    f1, f2 = _font(18), _font(14, bold=False)
+    _label(d, (pad, 8), 'each row: the mark at 3x (360 px) on the left, and the same mark at '
+                        '120 px on the real wallpaper on the right', f2)
+    for i, st in enumerate(styles):
+        y = head + pad + i * (strip[1] + 34 + pad)
+        _label(d, (pad, y), '%d. %s  -  %s' % (i + 1, st.name, st.notes.split(';')[0]), f1)
+        tile = render_art(src, st, big)
+        canvas.paste(tile, (pad, y + 26), tile)
+        strip_im = band.copy()
+        small = render_art(src, st, 480).resize((120, 120), Image.LANCZOS)
+        strip_im.paste(small, (300, (strip[1] - 120) // 2), small)
+        canvas.paste(strip_im, (pad + big + pad, y + 26))
+    canvas.save(out_path)
+    return out_path, canvas.size
+
+
+def cross_sheet(out_path, styles, arts, cell=140, tile=120, wallpaper=WALLPAPER,
+                crop=(0, 640, 720, 1000), backdrop=(122, 122, 122)):
+    """Every treatment against every mark at true drawer size, on the busiest part of the image."""
+    wp = Image.open(wallpaper).convert('RGB')
+    band = wp.crop(crop)
+    pad = 14
+    W = 190 + len(arts) * (cell + pad) + pad
+    H = 56 + len(styles) * (cell + pad) + pad
+    canvas = Image.new('RGB', (W, H), backdrop)
+    d = ImageDraw.Draw(canvas)
+    f1, f2 = _font(15), _font(13, bold=False)
+    _label(d, (pad, 8), 'the same treatments on marks we did not draw, at 120 px, on a busy part '
+                        'of the wallpaper', f2)
+    for j, (name, path) in enumerate(arts):
+        _label(d, (190 + j * (cell + pad), 30), name, f1)
+    for i, st in enumerate(styles):
+        y = 56 + i * (cell + pad)
+        _label(d, (pad, y + cell // 2 - 8), st.name, f1)
+        for j, (name, path) in enumerate(arts):
+            src = Image.open(path)
+            t = render_art(src, st, tile * 4).resize((tile, tile), Image.LANCZOS)
+            sq = band.crop((j * 110, 0, j * 110 + cell, cell)).copy()
+            sq.paste(t, ((cell - tile) // 2, (cell - tile) // 2), t)
+            canvas.paste(sq, (190 + j * (cell + pad), y))
     canvas.save(out_path)
     return out_path, canvas.size
 

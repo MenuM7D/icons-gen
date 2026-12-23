@@ -300,8 +300,20 @@ it in, so the glyphs stay line glyphs and only the surface is engraved. That is 
 it is visible: the tile, the hatch, the cut edge and the cut lines through the glyph all speak the
 print's language; the shapes themselves are still the engine's.
 
-Two variants ship from the same measurements, because the wallpaper is 54% solid black and half
-its area is paper: `engrave` (paper tile, ink glyph) and `engrave-ink` (black tile, paper glyph).
+Six treatments ship from the same measurements, because the wallpaper is 54% solid black and half
+its area is paper, and because the owner picks the style rather than the plate: `engrave` (paper
+tile, ink glyph), `engrave-ink` (black tile, paper glyph), `engrave-bare` (no tile at all: the mark
+is paper with an ink contour, cut straight onto the wallpaper), `engrave-hatch` (a cross-hatched
+ink field with the mark knocked out in paper), `engrave-tonal` (the mark itself drawn in hatching
+rather than filled) and `engrave-torn` (paper tile with a fibrous torn edge and no printed
+contour). Each is a different mechanism, not a recolour, and each is a `Style`, so the pass reads
+nothing but the style.
+
+Measured on real source artwork rather than on drawn glyphs, at the pack's own sizes (144 and 192):
+render 0.009-0.011 s per icon, which is about 7 minutes single-core for 48,106; PNG at
+`compress_level=6` is 12.0 KB per icon as RGBA (593 MB for the set) and 2.8-3.4 KB at 8-32
+colours (135-167 MB), against the current pack's 145 MB. The cross-hatched treatment is the
+expensive one: 16.9 KB RGBA, 5.2-7.3 KB quantised.
 
 ---
 

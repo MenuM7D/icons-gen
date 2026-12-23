@@ -74,3 +74,39 @@ def test_the_tile_is_opaque_inside_and_transparent_outside():
     alpha = im[:, :, 3]
     assert alpha[128, 128] == 255
     assert alpha[0, 0] == 0                 # the cut bites the corner, so it is not a filled square
+
+
+# --- real artwork ---------------------------------------------------------------------------
+
+REAL = '/tmp/real/whatsapp.png'
+
+
+@pytest.mark.skipif(not __import__('os').path.exists(REAL), reason='no source icon on this machine')
+def test_a_real_source_icon_keeps_its_mark():
+    st = S.get('engrave')
+    im = E.render_art(Image.open(REAL), st, 256)
+    a = np.asarray(im)
+    ink = np.all(a[:, :, :3] == np.array(st.ink), axis=2) & (a[:, :, 3] > 200)
+    paper = np.all(a[:, :, :3] == np.array(st.plate), axis=2) & (a[:, :, 3] > 200)
+    assert ink.mean() > 0.02          # the mark is there
+    assert paper.mean() > 0.10        # on a plate, not on nothing
+    assert a[0, 0, 3] == 0            # and the corner is cut away
+
+
+@pytest.mark.skipif(not __import__('os').path.exists(REAL), reason='no source icon on this machine')
+def test_every_treatment_renders_and_stays_inside_the_tile():
+    for name in ('engrave-bare', 'engrave-hatch', 'engrave-tonal', 'engrave-torn'):
+        st = S.get(name)
+        a = np.asarray(E.render_art(Image.open(REAL), st, 200))
+        assert a[:, :, 3].max() > 200, name
+        if st.plate_mode == 'none':
+            assert a[2, 2, 3] == 0, name     # no plate, so no corner
+        else:
+            assert a[100, 100, 3] > 200, name
+
+
+def test_a_knockout_mark_needs_a_plate():
+    with pytest.raises(S.StyleError):
+        S.Style(name='bad', version='1', plate=(0xE8, 0xE8, 0xE8), plate_alpha=255,
+                ink=(0x08, 0x08, 0x08), tile_radius=0.2, frame_color=(0x08, 0x08, 0x08),
+                plate_mode='none', mark='knockout').validate()
