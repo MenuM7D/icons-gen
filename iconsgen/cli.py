@@ -87,6 +87,14 @@ def main(argv=None):
     up.add_argument('--min-sdk', type=int, default=21)
     up.add_argument('--sdk')
 
+    stp = sub.add_parser('style', help='inspect, check or preview a style')
+    stp.add_argument('action', choices=['list', 'check', 'preview'])
+    stp.add_argument('name', nargs='?')
+    stp.add_argument('-o', '--out', default='preview.png')
+    stp.add_argument('--src', help='directory of source artwork to render the preview from')
+    stp.add_argument('--count', type=int, default=8)
+    stp.add_argument('--background', help='image to composite the preview over')
+
     g = sub.add_parser('gate', help='run the ship gates on a built APK')
     g.add_argument('apk')
     g.add_argument('--package', default='dev.iconsgen.pack')
@@ -99,6 +107,32 @@ def main(argv=None):
         print('glyphs:', ', '.join(sorted(glyphs.GLYPHS)))
         print('styles:', ', '.join(sorted(styles.STYLES)))
         return 0
+
+    if a.cmd == 'style':
+        from . import style as style_mod, preview as preview_mod, gates as gates_mod
+        if a.action == 'list':
+            for n in sorted(style_mod.STYLE_DEFS):
+                print(style_mod.get(n).describe())
+            return 0
+        if not a.name:
+            print('a style name is required for check and preview')
+            return 2
+        if a.action == 'check':
+            print(preview_mod.report(a.name))
+            ok, msg = gates_mod.gate_style_valid(a.name)
+            print(('OK  ' if ok else 'FAIL') + ' style-valid: ' + msg)
+            return 0 if ok else 1
+        if a.action == 'preview':
+            if not a.src:
+                print('preview needs --src <artwork dir>')
+                return 2
+            import sys
+            sys.path.insert(0, '/workspace/glassify')
+            import engine
+            out = preview_mod.preview(a.name, a.src, engine, a.out, count=a.count,
+                                      background=a.background)
+            print('wrote', out)
+            return 0
 
     if a.cmd == 'render':
         styles.render(a.name, a.style, a.size).save(a.out)

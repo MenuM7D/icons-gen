@@ -16,6 +16,8 @@ jobs:
       - run: pip install -e .[dev]
       - name: unit tests
         run: pytest -q
+      - name: style gate
+        run: python -m iconsgen.cli style check blush
 
   build-and-gate:
     runs-on: ubuntu-latest
@@ -33,6 +35,9 @@ jobs:
       - name: install SDK bits
         run: sdkmanager "platforms;android-33" "build-tools;34.0.0"
       - run: pip install -e .[dev]
+
+      - name: preflight
+        run: bash scripts/preflight.sh blush
 
       - name: build a pack
         run: |

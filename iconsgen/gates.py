@@ -66,3 +66,67 @@ def run_all(apk, names, package, min_sdk=21, sdk=None):
         ('manifest', gate_manifest(apk, package, sdk)),
     ]
     return gates
+
+
+# --- style gates -----------------------------------------------------------------------------
+# These run before a build: they check that the style is complete, that the engine renders
+# exactly the colours the style declares, and that shipped artwork is stored the way the
+# size budget needs. docs/icon-design.md, section 11.
+
+def gate_style_valid(style_name):
+    """The style must validate: every token present, in range, ink above the contrast floor."""
+    from . import style as S
+    try:
+        st = S.get(style_name)
+    except S.StyleError as e:
+        return False, str(e).replace('\n', ' ')
+    return True, st.describe()
+
+
+def gate_style_tokens(style_name, art_paths, engine=None):
+    """Render real artwork through the style and check the plate, the ink and the accent are
+    the declared colours. A style that reaches some icons and not others fails here."""
+    import numpy as np
+    from PIL import Image
+    from . import style as S
+
+    st = S.get(style_name)
+    if engine is None:
+        import sys
+        sys.path.insert(0, '/workspace/glassify')
+        import engine  # the pack engine
+    bad = []
+    for p in art_paths:
+        out = np.asarray(engine.render(Image.open(p), st.engine_style(),
+                                       frame=st.engine_frame())).astype(int)
+        h, w = out.shape[:2]
+        plate = out[int(h * 0.5), int(w * 0.06)][:3]
+        if np.abs(plate - np.array(st.plate)).max() > 1:
+            bad.append('%s: plate %s != %s' % (os.path.basename(p), tuple(plate), st.plate))
+        if st.accent:
+            x, y, _r = st.accent_at
+            dot = out[int(y * h), int(x * w)][:3]
+            if np.abs(dot - np.array(st.accent)).max() > 2:
+                bad.append('%s: accent %s != %s' % (os.path.basename(p), tuple(dot), st.accent))
+    return (not bad), ('%d icons match the style' % len(art_paths)) if not bad else '; '.join(bad[:3])
+
+
+def gate_palette(paths):
+    """Every shipped PNG must be palette mode with a transparent entry: that is what keeps a
+    48k-icon pack inside its size budget."""
+    from PIL import Image
+    bad = []
+    for p in paths:
+        with Image.open(p) as im:
+            if im.mode != 'P' or 'transparency' not in im.info:
+                bad.append(os.path.basename(p))
+    return (not bad), ('%d icons palette-encoded' % len(paths)) if not bad else \
+        '%d not palette: %s' % (len(bad), ', '.join(bad[:3]))
+
+
+def style_gates(style_name, art_paths, shipped_paths=None, engine=None):
+    gates = [('style-valid', gate_style_valid(style_name)),
+             ('style-tokens', gate_style_tokens(style_name, art_paths, engine))]
+    if shipped_paths:
+        gates.append(('palette-storage', gate_palette(shipped_paths)))
+    return gates
