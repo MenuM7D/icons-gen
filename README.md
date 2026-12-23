@@ -9,10 +9,25 @@ iconsgen render camera --style engraved --size 144 -o camera.png
 iconsgen set out/ --style engraved
 iconsgen sample -o sample.png --wallpaper wallpaper.jpg
 iconsgen engrave in/*.png --out out/ --style engraved
+iconsgen batch in/ out/ --style engraved --workers 8
 iconsgen pack pack.apk --package dev.iconsgen.pack --keystore ks.jks --ks-pass secret
+iconsgen update-pack pack.apk pack-v2.apk --icon newicon=newicon.png \
+    --component com.example.app/com.example.app.MainActivity=newicon \
+    --keystore ks.jks --ks-pass secret
 iconsgen gate pack.apk --package dev.iconsgen.pack
 iconsgen verify-rebuild original.apk rebuilt.apk
 ```
+
+`batch` engraves a whole directory in parallel and is resumable: a file whose
+output already exists is skipped and failures come back with the reason. That is
+the 48k path, about 160 icons a second on four workers.
+
+`update-pack` adds icons to an existing pack without repacking it. The original
+zip is copied entry by entry, keeping order, compression method, flags,
+timestamps and extra fields; the new files are appended; the appfilter lines go
+in before `</resources>` using the file's own line endings. Then it zipaligns and
+signs. Everything else stays byte-identical, which is what makes the result
+install where a full repack would not.
 
 ## How it is put together
 
@@ -58,7 +73,11 @@ heavier grain.
 4. **manifest** — the package name must survive the build and there must be no
    split or derived-APK metadata.
 
-CI runs the same four gates on a real build before anything ships.
+CI runs the same four gates on a real build before anything ships, and the test
+suite carries a negative test per gate: an unsigned APK must fail the signature
+gate, an unaligned zip must fail the alignment gate, an unregistered drawable
+name must fail the resource-table gate, a wrong package must fail the manifest
+gate. A gate that only ever passes is a comment with extra steps.
 
 ## Building
 
@@ -93,7 +112,7 @@ Nothing in the tree needs a secret: no keystore, no APK, no SDK is committed.
 ## Layout
 
 ```
-iconsgen/   library, CLI, styles, glyphs, pack builder, gates
+iconsgen/   library, CLI, styles, glyphs, pack builder, engrave, rebuild, gates
 tests/      unit tests for glyphs, styles and the pack builder
 .github/    CI: tests, then a real APK build through all four gates
 ```

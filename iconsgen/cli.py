@@ -11,9 +11,10 @@
 import argparse
 import json
 import os
+import shutil
 import sys
 
-from . import glyphs, styles, pack, gates, engrave, rebuild
+from . import glyphs, styles, pack, gates, engrave, rebuild, batch, update_pack
 
 
 def main(argv=None):
@@ -65,6 +66,27 @@ def main(argv=None):
     vr.add_argument('original')
     vr.add_argument('rebuilt')
 
+    b = sub.add_parser('batch', help='engrave a whole directory of icons')
+    b.add_argument('src')
+    b.add_argument('out')
+    b.add_argument('--style', default='engraved')
+    b.add_argument('--workers', type=int)
+    b.add_argument('--limit', type=int)
+    b.add_argument('--no-resume', action='store_true')
+
+    up = sub.add_parser('update-pack', help='add icons to an existing pack and rebuild it')
+    up.add_argument('original')
+    up.add_argument('out')
+    up.add_argument('--icon', action='append', default=[],
+                    help='drawable_name=path (repeatable); entry goes to res/drawable-nodpi-v4')
+    up.add_argument('--component', action='append', default=[],
+                    help='package/activity=drawable (repeatable)')
+    up.add_argument('--keystore')
+    up.add_argument('--ks-pass')
+    up.add_argument('--key-alias')
+    up.add_argument('--min-sdk', type=int, default=21)
+    up.add_argument('--sdk')
+
     g = sub.add_parser('gate', help='run the ship gates on a built APK')
     g.add_argument('apk')
     g.add_argument('--package', default='dev.iconsgen.pack')
@@ -106,7 +128,6 @@ def main(argv=None):
         return 0
 
     if a.cmd == 'engrave':
-        import os
         from PIL import Image
         os.makedirs(a.out, exist_ok=True)
         n = 0
@@ -125,6 +146,35 @@ def main(argv=None):
             print('%-22s %s  %s' % (name, 'PASS' if ok else 'FAIL', msg))
             bad += 0 if ok else 1
         return 1 if bad else 0
+
+    if a.cmd == 'batch':
+        print(json.dumps(batch.engrave_dir(a.src, a.out, a.style, a.workers,
+                                           not a.no_resume, a.limit), indent=2))
+        return 0
+
+    if a.cmd == 'update-pack':
+        icons = []
+        for spec in a.icon:
+            name, path = spec.split('=', 1)
+            icons.append(('res/drawable-nodpi-v4/%s.png' % name, path))
+        comps = []
+        for spec in a.component:
+            comp, drawable = spec.split('=', 1)
+            pkg, act = comp.split('/', 1)
+            comps.append((pkg, act, drawable))
+        unsigned = a.out + '.unsigned'
+        facts = update_pack.add_icons(a.original, unsigned, icons, comps)
+        if a.keystore:
+            update_pack.sign_and_align(unsigned, a.out, a.keystore, a.ks_pass,
+                                       a.key_alias or 'iconsgen', None, a.min_sdk, a.sdk)
+            os.remove(unsigned)
+            facts['signed'] = True
+        else:
+            shutil.move(unsigned, a.out)
+            facts['signed'] = False
+        facts['size'] = os.path.getsize(a.out)
+        print(json.dumps(facts, indent=2))
+        return 0
 
     if a.cmd == 'gate':
         names = list(glyphs.GLYPHS)

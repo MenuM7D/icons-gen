@@ -19,14 +19,18 @@ STYLES = {
 }
 
 
-def _hatch(size, period_f, width_f):
-    per = max(4, int(round(size * period_f)))
-    wid = max(1, int(round(size * width_f)))
-    t = Image.new('L', (size, size), 0)
+def _hatch_rect(w, h, period_f, width_f):
+    per = max(4, int(round(max(w, h) * period_f)))
+    wid = max(1, int(round(max(w, h) * width_f)))
+    t = Image.new('L', (w, h), 0)
     d = ImageDraw.Draw(t)
-    for i in range(-size, 2 * size, per):
-        d.line([(i, 0), (i + size, size)], fill=255, width=wid)
+    for i in range(-h, w + h, per):
+        d.line([(i, 0), (i + h, h)], fill=255, width=wid)
     return np.asarray(t) > 0
+
+
+def _hatch(size, period_f, width_f):
+    return _hatch_rect(size, size, period_f, width_f)
 
 
 def plate(size, st):

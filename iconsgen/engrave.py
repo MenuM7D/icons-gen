@@ -8,7 +8,7 @@ art is thick enough. The glyph is never redrawn, so the icon stays recognisable.
 import numpy as np
 from PIL import Image, ImageFilter
 
-from .styles import WOOD, INK, _hatch, STYLES
+from .styles import WOOD, INK, _hatch_rect, STYLES
 
 
 def art_mask(im, dilate=0):
@@ -27,18 +27,19 @@ def art_mask(im, dilate=0):
 def engrave(im, style='engraved'):
     """Source icon in, engraved icon out, same size as the source."""
     st = STYLES[style]
-    size = im.size[0]
+    w, h = im.size
+    size = max(w, h)
     art = art_mask(im)
     A = Image.fromarray(art)
 
     # plate
     from PIL import ImageDraw
-    p = Image.new('L', (size, size), 0)
-    ImageDraw.Draw(p).rounded_rectangle([0, 0, size - 1, size - 1],
+    p = Image.new('L', (w, h), 0)
+    ImageDraw.Draw(p).rounded_rectangle([0, 0, w - 1, h - 1],
                                         radius=int(st['radius'] * size), fill=255)
     P = np.asarray(p) > 0
-    grain = _hatch(size, st['period'], st['width'])
-    out = np.zeros((size, size, 4), np.uint8)
+    grain = _hatch_rect(w, h, st['period'], st['width'])
+    out = np.zeros((h, w, 4), np.uint8)
     out[:, :, :3] = WOOD
     out[:, :, 3] = (P * 255).astype(np.uint8)
     out[P & grain] = (17, 17, 19, 255)
