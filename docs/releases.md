@@ -29,6 +29,20 @@ Sizes and counts below are measured from the archived APK itself, not from build
 | C20 | Palette Three | 146.6 MB | 48,111 | 5 | palette | development |
 | C21 | Palette Four | 146.6 MB | 48,111 | 5 | palette | development |
 | C22 | **Dark Space Icon v1** | 142.8 MB | 48,111 | 5 | palette | **approved** |
+| V2 | **Shadow Glass** | 147.1 MB | 48,111 | 5 | palette | **approved** |
+
+**V2 is the first build under the new naming.** Builds numbered C are the woodcut line; V numbers
+are the glass line, so the build after V2 is V3, not C23. V2 keeps C22's structure - the same
+48,111 drawables, the same five of ours - and changes the art: every tile is a Shadow Glass render,
+a translucent plate the wallpaper reads through, with the mark as a shadow under the glass. Four
+sources have no mark to draw and keep C22's drawable. Tiles are quantised to a 64-colour palette
+with alpha, which is why 147.1 MB is only 3% over C22's 142.8 MB while the plate is translucent.
+The fit is squircle; its safe box is 0.801 against the pack's 0.770, and the difference is 3 px at
+each corner of a 144 px tile, so it does not show at drawer size.
+
+V2 is also the first build signed with the current release key; see `signing/README.md`. C22 and
+everything before it were signed with an earlier key that no longer exists, so V2 does not install
+over C22 - the old pack has to be uninstalled first.
 
 Three builds are gone and cannot be archived: C2, C3 and C13.
 
@@ -39,8 +53,8 @@ Where two builds measure identically (C7/C8/C9, C20/C21) their names carry the b
 because there is no record of what changed between them. The notes on each release carry the exact
 size, md5 and counts, so nothing rests on a name alone.
 
-The next build is C23. Archive it with:
+The next build is V3. Archive it with:
 
 ```
-python scripts/release_pack.py --tag C23 --pack out/C23.apk --notes notes.md --name "Dark Space Icon v2"
+python scripts/release_pack.py --tag V3 --pack out/V3.apk --notes notes.md --name "Shadow Glass v2"
 ```
