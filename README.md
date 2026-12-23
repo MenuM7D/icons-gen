@@ -1,0 +1,118 @@
+# icons-gen
+
+An icon pack generator: glyphs drawn by code, one plate style, and a signed APK
+at the end of one command.
+
+```
+iconsgen list
+iconsgen render camera --style engraved --size 144 -o camera.png
+iconsgen set out/ --style engraved
+iconsgen sample -o sample.png --wallpaper wallpaper.jpg
+iconsgen engrave in/*.png --out out/ --style engraved
+iconsgen batch in/ out/ --style engraved --workers 8
+iconsgen pack pack.apk --package dev.iconsgen.pack --keystore ks.jks --ks-pass secret
+iconsgen update-pack pack.apk pack-v2.apk --icon newicon=newicon.png \
+    --component com.example.app/com.example.app.MainActivity=newicon \
+    --keystore ks.jks --ks-pass secret
+iconsgen gate pack.apk --package dev.iconsgen.pack
+iconsgen verify-rebuild original.apk rebuilt.apk
+```
+
+`batch` engraves a whole directory in parallel and is resumable: a file whose
+output already exists is skipped and failures come back with the reason. That is
+the 48k path, about 160 icons a second on four workers.
+
+`update-pack` adds icons to an existing pack without repacking it. The original
+zip is copied entry by entry, keeping order, compression method, flags,
+timestamps and extra fields; the new files are appended; the appfilter lines go
+in before `</resources>` using the file's own line endings. Then it zipaligns and
+signs. Everything else stays byte-identical, which is what makes the result
+install where a full repack would not.
+
+## How it is put together
+
+- `iconsgen/glyphlib.py` — a tiny drawing surface in unit space: lines, polylines,
+  polygons, circles, rings, rounded rectangles, arcs, curved bands, and an erase
+  for holes. Everything is rasterised at 4x and downsampled, so edges stay clean
+  at 144 px.
+- `iconsgen/glyphs.py` — one function per glyph, built from those primitives. A
+  glyph is code and data, never a traced bitmap: adding one is a few lines.
+- `iconsgen/styles.py` — a style is a dict: plate radius, grain pitch, grain
+  width, carve depth, ring width. A style plus a glyph is an icon.
+- `iconsgen/pack.py` — renders a set, writes `res/xml/drawable.xml` and
+  `assets/appfilter.xml`, then builds the APK with aapt2, zipalign and apksigner.
+- `iconsgen/engrave.py` — the woodcut pipeline for artwork that already exists:
+  take a source icon, pull its art mask, drop it on the shared plate and carve the
+  grain back through wherever the art is thick enough. This is the exact treatment
+  that ran over the 48,106 Glassify Dark icons, and it reproduces those output
+  files byte for byte.
+- `iconsgen/rebuild.py` — the rebuild checks: entry order, per-entry compression
+  and flags, ZIP64 and data descriptors, duplicate names, `resources.arsc` stored
+  uncompressed, manifest and dex untouched, and every drawable an appfilter names
+  actually present in the APK.
+- `iconsgen/gates.py` — the ship gates (see below).
+
+The default style, `engraved`, is the treatment this project started from: one
+shared plate (wood face `#050506`, coarse diagonal grain, carved border ring),
+the glyph in ink `#EDE9E0`, and the glyph carved back to the wood wherever it is
+thick enough for the grain to show. `engraved-coarse` is the same plate with a
+heavier grain.
+
+## Ship gates
+
+`iconsgen gate` runs the checks that each cost a release at least once:
+
+1. **signature** — apksigner must report v1, v2 and v3 all true, with the
+   platform range forced (`--min-sdk-version 21`). Without forcing the range,
+   apksigner reports schemes for the manifest's minSdk and hides v1 and v2.
+2. **alignment** — `zipalign -c -v 4` must exit 0 with zero BAD entries. An
+   unaligned APK is refused by Android 11+ with a bare "App not installed".
+3. **resource-table** — every drawable name must be present in `resources.arsc`
+   and `resources.arsc` must be stored uncompressed. A drawable that exists only
+   as a file, and not in the table, silently never applies.
+4. **manifest** — the package name must survive the build and there must be no
+   split or derived-APK metadata.
+
+CI runs the same four gates on a real build before anything ships, and the test
+suite carries a negative test per gate: an unsigned APK must fail the signature
+gate, an unaligned zip must fail the alignment gate, an unregistered drawable
+name must fail the resource-table gate, a wrong package must fail the manifest
+gate. A gate that only ever passes is a comment with extra steps.
+
+## Building
+
+Python 3.9+, Pillow. For the APK path you need an Android SDK: `aapt2`,
+`zipalign`, `apksigner` and a platform `android.jar`, found through
+`ANDROID_HOME` (or `--sdk`).
+
+```
+python -m venv .venv && . .venv/bin/activate
+pip install -e .[dev]
+pytest
+```
+
+## Pushing this repo
+
+```
+cd icons-gen
+git init                       # already done here
+git add -A && git commit -m "icons-gen"
+git remote add origin git@github.com:<you>/icons-gen.git
+git push -u origin main
+```
+Or over HTTPS with a token:
+
+```
+git remote add origin https://github.com/<you>/icons-gen.git
+git push -u origin main
+```
+
+Nothing in the tree needs a secret: no keystore, no APK, no SDK is committed.
+
+## Layout
+
+```
+iconsgen/   library, CLI, styles, glyphs, pack builder, engrave, rebuild, gates
+tests/      unit tests for glyphs, styles and the pack builder
+.github/    CI: tests, then a real APK build through all four gates
+```
