@@ -16,8 +16,17 @@ jobs:
       - run: pip install -e .[dev]
       - name: unit tests
         run: pytest -q
+
+      - name: styles registry
+        run: python -m iconsgen.cli styles
+
       - name: style gate
-        run: python -m iconsgen.cli style check blush
+        run: |
+          python -m iconsgen.cli style check blush
+          python -m iconsgen.cli style check engrave-ink
+
+      - name: fits gate
+        run: python scripts/fits_gate.py engrave-ink
 
       - name: framing gate
         run: |

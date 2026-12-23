@@ -32,6 +32,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from iconsgen import engrave as engrave_art  # noqa: E402
+from iconsgen import fits as fits_mod  # noqa: E402
 from iconsgen import glyphlib, glyphs, style as style_mod  # noqa: E402
 
 SS = 4                  # mask supersample, same convention as the engine
@@ -80,13 +81,8 @@ def hatch(size, period, width, angle, phase=0.0):
     return np.asarray(m.resize((size, size), Image.BOX)).astype(np.float32) / 255.0
 
 
-def cut_coverage(size, radius, rough, seed=NOISE_SEED):
-    """Coverage of a rounded tile whose boundary has been cut, not drawn."""
-    S = (size * SS, size * SS)
-    m = Image.new('L', S, 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, S[0] - 1, S[1] - 1],
-                                        radius=int(radius * max(S)), fill=255)
-    cov = np.asarray(m.resize((size, size), Image.BOX)).astype(np.float32) / 255.0
+def _ragged(cov, size, rough, seed=NOISE_SEED):
+    """A cut edge on top of any shape: the boundary moves in steps, the way a knife does."""
     if rough <= 0:
         return cov
     amp = rough * size
@@ -100,13 +96,14 @@ def cut_coverage(size, radius, rough, seed=NOISE_SEED):
     return np.clip(np.asarray(keep, np.float32) / 255.0, 0.0, 1.0)
 
 
-def torn_coverage(size, radius, rough, seed=NOISE_SEED):
-    """A fibrous torn edge: high-frequency, unquantised, no clean steps anywhere."""
-    S = (size * SS, size * SS)
-    m = Image.new('L', S, 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, S[0] - 1, S[1] - 1],
-                                        radius=int(radius * max(S)), fill=255)
-    cov = np.asarray(m.resize((size, size), Image.BOX)).astype(np.float32) / 255.0
+def cut_coverage(size, radius, rough, seed=NOISE_SEED):
+    """A rounded tile with a cut edge. Kept for callers that only have a radius."""
+    base = fits_mod.round_rect((radius,) * 4, size)
+    return _ragged(base, size, rough, seed)
+
+
+def _fibrous(cov, size, rough, seed=NOISE_SEED):
+    """A fibrous torn edge on top of any shape: high-frequency, unquantised, no clean steps."""
     amp = rough * size
     soft = np.asarray(Image.fromarray((cov * 255).astype(np.uint8)).filter(
         ImageFilter.GaussianBlur(max(0.6, amp * 0.9))), np.float32) / 255.0
@@ -115,6 +112,12 @@ def torn_coverage(size, radius, rough, seed=NOISE_SEED):
     keep = (soft > (0.5 + (n - 0.5) * 0.5 + (fine - 0.5) * 0.35)) | (soft > 0.90)
     keep = Image.fromarray((keep * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.4))
     return np.clip(np.asarray(keep, np.float32) / 255.0, 0.0, 1.0)
+
+
+def torn_coverage(size, radius, rough, seed=NOISE_SEED):
+    """A rounded tile with a torn edge. Kept for callers that only have a radius."""
+    base = fits_mod.round_rect((radius,) * 4, size)
+    return _fibrous(base, size, rough, seed)
 
 
 def _erode(a, px):
@@ -133,20 +136,26 @@ def _surface(st, size):
 
     Cached because a set of 48,106 icons is 48,106 identical plates: only the mark changes.
     """
-    key = (size, st.name, st.version)
+    key = (size, st.name, st.version, st.fit_def.name)
     hit = _SURFACE.get(key)
     if hit is not None:
         return hit
+    base = st.fit_def.coverage(size)
     if st.plate_mode == 'none':
         cov = np.zeros((size, size), np.float32)
     elif st.torn:
-        cov = torn_coverage(size, st.tile_radius, st.edge_rough)
+        cov = _fibrous(base, size, st.edge_rough_at(st.fit_def))
     else:
-        cov = cut_coverage(size, st.tile_radius, st.edge_rough)
-    lines = hatch(size, st.hatch_period, st.hatch_width, st.hatch_angle)
-    if st.cross_hatch:
-        lines = np.maximum(lines, hatch(size, st.hatch_period, st.hatch_width,
-                                        st.hatch_angle + 90.0, phase=0.5))
+        cov = _ragged(base, size, st.edge_rough_at(st.fit_def))
+    if st.hatch_period and st.hatch_width and st.hatch_angle is not None:
+        lines = hatch(size, st.hatch_period, st.hatch_width, st.hatch_angle)
+        if st.cross_hatch:
+            lines = np.maximum(lines, hatch(size, st.hatch_period, st.hatch_width,
+                                            st.hatch_angle + 90.0, phase=0.5))
+    else:
+        # A style with no engraving (blush, iOS) still renders through this pass for the framing
+        # and token gates; it simply has no hatch lines.
+        lines = np.zeros((size, size), np.float32)
     plate = np.array(st.plate, np.float32)
     ink = np.array(st.ink, np.float32)
     key_rgb = np.array(st.keyline if st.keyline is not None else st.ink, np.float32)
@@ -233,8 +242,14 @@ SAFE = 0.02          # the closest any part of a mark may come to the tile edge
 MIN_FILL = 0.30      # below this a mark reads as a speck, so it is enlarged to here
 
 
-def placement(art, size, safe=SAFE, min_fill=MIN_FILL):
-    """Art mask in source-tile coordinates -> (mask, offset, the numbers behind them)."""
+def placement(art, size, safe=SAFE, min_fill=MIN_FILL, bound=None):
+    """Art mask in source-tile coordinates -> (mask, offset, the numbers behind them).
+
+    `bound` is the interior of the shape the tile is drawn in. A mark drawn for one shape does not
+    always fit another: a circle cuts a mark built for a rounded square, a teardrop cuts one
+    corner. When that happens the mark is shrunk about its own centre by the smallest factor that
+    brings it inside, and the reason is reported. A mark that already fits is not touched.
+    """
     A = Image.fromarray(art)
     box = A.getbbox()
     if box is None:
@@ -259,22 +274,44 @@ def placement(art, size, safe=SAFE, min_fill=MIN_FILL):
     cy2 = min(max(cy, safe + nh / 2.0), 1.0 - safe - nh / 2.0)
 
     crop = A.crop(box)
-    tw = max(1, int(round(crop.size[0] * scale * size / float(max(W, H)))))
-    th = max(1, int(round(crop.size[1] * scale * size / float(max(W, H)))))
-    crop = crop.resize((tw, th), Image.LANCZOS)
-    ox = int(round(cx2 * size - tw / 2.0))
-    oy = int(round(cy2 * size - th / 2.0))
-    field = Image.new('L', (size, size), 0)
-    field.paste(crop, (ox, oy))
+    span = float(max(W, H))
+
+    def place(s):
+        tw = max(1, int(round(crop.size[0] * s * size / span)))
+        th = max(1, int(round(crop.size[1] * s * size / span)))
+        img = crop.resize((tw, th), Image.LANCZOS)
+        ox = int(round(cx2 * size - tw / 2.0))
+        oy = int(round(cy2 * size - th / 2.0))
+        f = Image.new('L', (size, size), 0)
+        f.paste(img, (ox, oy))
+        return f, ox, oy, tw, th
+
+    if bound is not None:
+        f, _, _, _, _ = place(scale)
+        if ((np.asarray(f) > 127) & ~bound).any():
+            lo, hi = 0.05, scale
+            for _ in range(16):
+                mid = (lo + hi) / 2.0
+                f, _, _, _, _ = place(mid)
+                if ((np.asarray(f) > 127) & ~bound).any():
+                    hi = mid
+                else:
+                    lo = mid
+            scale = lo
+            reason = 'shrunk to fit the shape'
+
+    field, ox, oy, tw, th = place(scale)
+    nw, nh = tw / float(size), th / float(size)
     info = dict(scale=scale, reason=reason, dx=cx2 - cx, dy=cy2 - cy,
-                src=(x0, y0, x1, y1), out=(cx2 - nw / 2, cy2 - nh / 2, cx2 + nw / 2, cy2 + nh / 2))
+                src=(x0, y0, x1, y1), out=(ox / float(size), oy / float(size),
+                                           ox / float(size) + nw, oy / float(size) + nh))
     return field, (ox, oy), info
 
 
-def art_field(im, size, info=None):
+def art_field(im, size, info=None, bound=None):
     """Real artwork -> an art field in the tile, at the framing its own tile gave it."""
     art = engrave_art.art_mask(im)
-    A, off, meta = placement(art, size)
+    A, off, meta = placement(art, size, bound=bound)
     if A is None:
         return None
     if info is not None:
@@ -287,7 +324,11 @@ def render_art(im, st, size=CANVAS):
     st.validate()
     if not isinstance(im, Image.Image):
         im = Image.open(im)
-    g = art_field(im, size)
+    # The pack's own tile is the shape the sources were drawn in, so nothing can overflow it and
+    # the mark is reproduced as it is. Any other fit is a shape the source was not drawn for, and
+    # there a mark that would be cut is brought inside by the smallest factor that works.
+    bound = None if st.fit_is_own else st.fit_def.bound(size)
+    g = art_field(im, size, bound=bound)
     if g is None:
         return None
     return _compose(g, st, size)
@@ -557,7 +598,8 @@ def gate_framing(style, pairs, tol=None):
         if src is None or out is None:
             bad.append('%s: no mark' % getattr(source, 'filename', source))
             continue
-        ok, msg = _fr.allowed(src, out)
+        bound_fill = None if st.fit_is_own else st.fit_def.safe_box()
+        ok, msg = _fr.allowed(src, out, bound_fill=bound_fill)
         if not ok:
             bad.append('%s: %s' % (getattr(source, 'filename', source), msg))
         checked += 1

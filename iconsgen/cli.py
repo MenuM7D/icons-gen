@@ -87,6 +87,8 @@ def main(argv=None):
     up.add_argument('--min-sdk', type=int, default=21)
     up.add_argument('--sdk')
 
+    sub.add_parser('styles', help='list every style folder, its fit and the fits it suits')
+
     stp = sub.add_parser('style', help='inspect, check or preview a style')
     stp.add_argument('action', choices=['list', 'check', 'preview'])
     stp.add_argument('name', nargs='?')
@@ -108,6 +110,16 @@ def main(argv=None):
         print('styles:', ', '.join(sorted(styles.STYLES)))
         return 0
 
+    if a.cmd == 'styles':
+        from . import style as style_mod
+        import styles as _styles
+        for n in sorted(style_mod.STYLE_DEFS):
+            st = style_mod.get(n)
+            folder = n if n in _styles.folders() else n.split('-')[0]
+            print('%-16s styles/%-14s fit %-14s suits %s'
+                  % (n, folder, st.fit or 'pack', ', '.join(sorted(_styles.suited(folder)))))
+        return 0
+
     if a.cmd == 'style':
         from . import style as style_mod, preview as preview_mod, gates as gates_mod
         if a.action == 'list':
@@ -121,7 +133,9 @@ def main(argv=None):
             print(preview_mod.report(a.name))
             ok, msg = gates_mod.gate_style_valid(a.name)
             print(('OK  ' if ok else 'FAIL') + ' style-valid: ' + msg)
-            return 0 if ok else 1
+            ok2, msg2 = gates_mod.gate_style_fit(a.name)
+            print(('OK  ' if ok2 else 'FAIL') + ' style-fit: ' + msg2)
+            return 0 if (ok and ok2) else 1
         if a.action == 'preview':
             if not a.src:
                 print('preview needs --src <artwork dir>')

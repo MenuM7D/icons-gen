@@ -16,4 +16,10 @@ dev = ["pytest>=7"]
 iconsgen = "iconsgen.cli:main"
 
 [tool.setuptools]
-packages = ["iconsgen"]
+packages = ["iconsgen", "styles"]
+
+# A style is a folder, so its files are data: the tokens, its docs, its samples and the fit
+# research that goes with it. `styles/__init__.py` loads them by path, which is why they have to
+# travel with the package rather than sit outside it.
+[tool.setuptools.package-data]
+styles = ["*/style.py", "*/docs.md", "*/fits.md", "*/icons/*.png"]
