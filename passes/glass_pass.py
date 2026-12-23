@@ -16,6 +16,7 @@ from PIL import Image, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from iconsgen import fits  # noqa: E402
+from iconsgen import engrave as _engrave  # noqa: E402
 from passes import engrave_pass as E  # noqa: E402
 
 VEIL = (0.40, 250, 250, 252)      # alpha, r, g, b: the milky body of the glass
@@ -39,71 +40,85 @@ def erode(m, k):
 
 
 FIT = 'squircle'
+MARGIN = 4.0 / 144.0     # the mark never comes closer than this to the plate's edge
 
 
-def _fit_mark(g, size):
-    """Keep the mark inside the range the pack reads as a mark.
+def ink_mask(src, mode=None):
+    """The source's mark, at source resolution.
 
-    A busy source - a dark tile with a bright logo - turns into a mark covering half the plate, and
-    the tile goes grey instead of glass. Thinning it to its strongest quarter keeps the shape. A
-    source whose mark is a speck next to the pack's median is lifted to that median, because a tile
-    that reads as empty is the same defect from the other side.
+    `art_mask` takes anything bright as the mark, which inverts a light tile carrying a dark
+    figure: the whole field becomes the mark and the tile greys. `mode='dark'` takes the dark
+    figure instead, measured against the tile's own field.
     """
-    if not g.any():
-        return g
-    cover = float((g > 0.15).mean())
-    if cover > BUSY:
-        # thin it to its strongest quarter; a solid plate of ink cannot be thinned, so if that
-        # leaves nothing the whole field is scaled down instead - the shape survives, the area
-        # comes into range, and nothing is cropped
-        lo, hi = 0.0, 1.0
-        for _ in range(24):
-            t = (lo + hi) / 2.0
-            if float((g > t).mean()) > BUSY:
-                lo = t
-            else:
-                hi = t
-        thin = np.clip((g - hi) / max(1e-6, 1.0 - hi), 0.0, 1.0)
-        if float((thin > 0.15).mean()) < 0.02:
-            f = (BUSY / cover) ** 0.5
-            im = Image.fromarray((g * 255).astype(np.uint8))
-            w = max(1, int(round(size * f)))
-            im = im.resize((w, w), Image.LANCZOS)
-            out = Image.new('L', (size, size), 0)
-            out.paste(im, (int(round(cx * (1.0 - f))), int(round(cy * (1.0 - f)))))
-            g = np.asarray(out, np.float32) / 255.0
-        else:
-            g = thin
-    ys, xs = np.where(g > 0.15)
-    if len(ys):
-        span = max(xs.max() - xs.min() + 1, ys.max() - ys.min() + 1) / float(size)
-        if span < MIN_MARK or span > MAX_MARK:
-            g0 = g
-            f = TARGET_MARK / span
-            im = Image.fromarray((g * 255).astype(np.uint8))
-            w = max(1, int(round(size * f)))
-            im = im.resize((w, w), Image.LANCZOS)
-            cx, cy = (xs.min() + xs.max()) / 2.0, (ys.min() + ys.max()) / 2.0
-            out = Image.new('L', (size, size), 0)
-            out.paste(im, (int(round(cx * (1.0 - f))), int(round(cy * (1.0 - f)))))
-            g = np.asarray(out, np.float32) / 255.0
-            ys2, xs2 = np.where(g > 0.15)
-            if len(ys2):
-                span2 = max(xs2.max() - xs2.min() + 1, ys2.max() - ys2.min() + 1) / float(size)
-                if span2 > MAX_MARK:
-                    # the blurred edge travelled with the resize; take the overshoot back out
-                    f2 = f * (MAX_MARK / span2)
-                    w2 = max(1, int(round(size * f2)))
-                    im2 = Image.fromarray((np.asarray(Image.fromarray((np.asarray(im.resize((size, size), Image.LANCZOS)))).resize((w2, w2), Image.LANCZOS)), np.uint8))
-                    out = Image.new('L', (size, size), 0)
-                    out.paste(im2, (int(round(cx * (1.0 - f2))), int(round(cy * (1.0 - f2)))))
-                    g = np.asarray(out, np.float32) / 255.0
-            if float((g > 0.15).mean()) > BUSY:
-                g = g0      # lifting it would overfill the plate, so it keeps its own scale
+    if mode != 'dark':
+        return _engrave.art_mask(src)
+    a = np.asarray(src.convert('RGBA')).astype(np.int16)
+    lum = a[:, :, :3].mean(2)
+    al = a[:, :, 3]
+    h, w = lum.shape
+    ring = np.concatenate([lum[:4].ravel(), lum[-4:].ravel(), lum[:, :4].ravel(), lum[:, -4:].ravel()])
+    field = float(np.median(ring))
+    ink = ((field - lum) > 40) & (al > 40)
+    ink &= ~_engrave.rim_band(src.size)
+    # the tile's own edge is dark on a light icon; it is a border, not a mark
+    edge = np.zeros_like(ink)
+    k = max(2, int(round(0.09 * max(w, h))))
+    edge[:k, :] = edge[-k:, :] = True
+    edge[:, :k] = edge[:, -k:] = True
+    ink &= ~edge
+    return (ink.astype(np.uint8) * 255)
+
+
+def _place(art, size, scale=1.0):
+    """The mark, scaled about its own centre and kept inside the plate. Scaling happens on the
+    source mask, never on a rendered tile: resampling a placed tile blurs the mark and leaves the
+    rectangle it was cut from."""
+    A = Image.fromarray(art)
+    box = A.getbbox()
+    if box is None:
+        return None
+    crop = A.crop(box)
+    span = float(max(A.size))
+    tw = max(1, int(round(crop.size[0] * scale * size / span)))
+    th = max(1, int(round(crop.size[1] * scale * size / span)))
+    img = crop.resize((tw, th), Image.LANCZOS)
+    cx = (box[0] + box[2]) / 2.0 / span * size
+    cy = (box[1] + box[3]) / 2.0 / span * size
+    m = MARGIN * size
+    half_w, half_h = tw / 2.0, th / 2.0
+    lo_x, hi_x = m + half_w, size - m - half_w
+    lo_y, hi_y = m + half_h, size - m - half_h
+    ox = min(max(cx, lo_x), max(lo_x, hi_x))
+    oy = min(max(cy, lo_y), max(lo_y, hi_y))
+    out = Image.new('L', (size, size), 0)
+    out.paste(img, (int(round(ox - half_w)), int(round(oy - half_h))))
+    return out
+
+
+def mark_field(src, size, mode=None):
+    """The mark as a field in the tile: its own scale, held inside the range the pack reads as a
+    mark, and inside the plate."""
+    art = ink_mask(src, mode)
+    A = Image.fromarray(art)
+    box = A.getbbox()
+    if box is None:
+        return np.zeros((size, size), np.float32)
+    span = max(box[2] - box[0], box[3] - box[1]) / float(max(A.size))
+    scale = 1.0
+    if span < MIN_MARK or span > MAX_MARK:
+        scale = TARGET_MARK / span
+    f = _place(art, size, scale)
+    g = np.asarray(f, np.float32) / 255.0
+    for _ in range(8):
+        cov = float((g > 0.15).mean())
+        if cov <= BUSY:
+            break
+        scale *= (BUSY / cov) ** 0.5
+        g = np.asarray(_place(art, size, scale), np.float32) / 255.0
     return g
 
 
-def render(src, size=144, fit=None):
+def render(src, size=144, fit=None, mode=None):
     mask = fits.FITS[fit or FIT].coverage(size).astype(np.float32)
     hard = mask > 0.5
     yy, xx = np.mgrid[0:size, 0:size]
@@ -115,12 +130,9 @@ def render(src, size=144, fit=None):
     out[..., 3] = VEIL[0] * mask
 
     # the mark as a shadow under the glass, laid in before the rim
-    g = E.art_field(src, size)
-    if g is None:
-        g = np.zeros((size, size), np.float32)     # a source with no art still gets its plate
+    g = mark_field(src, size, mode)
     gm = Image.fromarray((g * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(MARK_BLUR))
     g = np.asarray(gm, np.float32) / 255.0
-    g = _fit_mark(g, size)
     ma = (g * MARK[0])[..., None]
     out[..., :3] = out[..., :3] * (1 - ma) + np.array(MARK[1:], np.float32) * ma
     out[..., 3] = np.clip(out[..., 3] + ma[..., 0] * 0.35, 0, 1)
