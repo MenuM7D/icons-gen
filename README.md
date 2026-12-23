@@ -8,8 +8,10 @@ iconsgen list
 iconsgen render camera --style engraved --size 144 -o camera.png
 iconsgen set out/ --style engraved
 iconsgen sample -o sample.png --wallpaper wallpaper.jpg
+iconsgen engrave in/*.png --out out/ --style engraved
 iconsgen pack pack.apk --package dev.iconsgen.pack --keystore ks.jks --ks-pass secret
 iconsgen gate pack.apk --package dev.iconsgen.pack
+iconsgen verify-rebuild original.apk rebuilt.apk
 ```
 
 ## How it is put together
@@ -24,6 +26,15 @@ iconsgen gate pack.apk --package dev.iconsgen.pack
   width, carve depth, ring width. A style plus a glyph is an icon.
 - `iconsgen/pack.py` — renders a set, writes `res/xml/drawable.xml` and
   `assets/appfilter.xml`, then builds the APK with aapt2, zipalign and apksigner.
+- `iconsgen/engrave.py` — the woodcut pipeline for artwork that already exists:
+  take a source icon, pull its art mask, drop it on the shared plate and carve the
+  grain back through wherever the art is thick enough. This is the exact treatment
+  that ran over the 48,106 Glassify Dark icons, and it reproduces those output
+  files byte for byte.
+- `iconsgen/rebuild.py` — the rebuild checks: entry order, per-entry compression
+  and flags, ZIP64 and data descriptors, duplicate names, `resources.arsc` stored
+  uncompressed, manifest and dex untouched, and every drawable an appfilter names
+  actually present in the APK.
 - `iconsgen/gates.py` — the ship gates (see below).
 
 The default style, `engraved`, is the treatment this project started from: one
@@ -60,6 +71,24 @@ python -m venv .venv && . .venv/bin/activate
 pip install -e .[dev]
 pytest
 ```
+
+## Pushing this repo
+
+```
+cd icons-gen
+git init                       # already done here
+git add -A && git commit -m "icons-gen"
+git remote add origin git@github.com:<you>/icons-gen.git
+git push -u origin main
+```
+Or over HTTPS with a token:
+
+```
+git remote add origin https://github.com/<you>/icons-gen.git
+git push -u origin main
+```
+
+Nothing in the tree needs a secret: no keystore, no APK, no SDK is committed.
 
 ## Layout
 

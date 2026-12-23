@@ -13,7 +13,7 @@ import json
 import os
 import sys
 
-from . import glyphs, styles, pack, gates
+from . import glyphs, styles, pack, gates, engrave, rebuild
 
 
 def main(argv=None):
@@ -56,6 +56,15 @@ def main(argv=None):
     p.add_argument('--key-pass')
     p.add_argument('--sdk')
 
+    e = sub.add_parser('engrave', help='re-engrave existing artwork through the plate')
+    e.add_argument('sources', nargs='+')
+    e.add_argument('--out', required=True)
+    e.add_argument('--style', default='engraved')
+
+    vr = sub.add_parser('verify-rebuild', help='compare a rebuilt APK against its original')
+    vr.add_argument('original')
+    vr.add_argument('rebuilt')
+
     g = sub.add_parser('gate', help='run the ship gates on a built APK')
     g.add_argument('apk')
     g.add_argument('--package', default='dev.iconsgen.pack')
@@ -95,6 +104,27 @@ def main(argv=None):
                                 key_alias=a.key_alias, key_pass=a.key_pass, sdk=a.sdk)
         print(json.dumps(facts, indent=2))
         return 0
+
+    if a.cmd == 'engrave':
+        import os
+        from PIL import Image
+        os.makedirs(a.out, exist_ok=True)
+        n = 0
+        for src in a.sources:
+            im = Image.open(src)
+            engrave.engrave(im, a.style).save(os.path.join(a.out, os.path.basename(src)),
+                                              compress_level=6)
+            n += 1
+        print('engraved %d icons into %s' % (n, a.out))
+        return 0
+
+    if a.cmd == 'verify-rebuild':
+        checks = rebuild.verify_rebuild(a.original, a.rebuilt)
+        bad = 0
+        for name, ok, msg in checks:
+            print('%-22s %s  %s' % (name, 'PASS' if ok else 'FAIL', msg))
+            bad += 0 if ok else 1
+        return 1 if bad else 0
 
     if a.cmd == 'gate':
         names = list(glyphs.GLYPHS)
