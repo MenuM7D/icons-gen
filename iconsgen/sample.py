@@ -33,7 +33,12 @@ def sheet(style, out_path, title=None, wallpaper=None):
     h = top_h + 18 + big_h + 16
     canvas = Image.new('RGB', (720, h), (6, 6, 7))
 
-    wp = Image.open(wallpaper or WP).convert("RGB")
+    path = wallpaper or WP
+    if os.path.exists(path):
+        wp = Image.open(path).convert("RGB")
+    else:
+        # no wallpaper on this machine (CI, a fresh clone): a plain blush field, same size
+        wp = Image.new("RGB", (720, 1560), (254, 210, 222))
     band = wp.crop((0, 520, 720, 520 + top_h)).resize((720, top_h))
     canvas.paste(band, (0, 0))
     scrim = Image.new('RGBA', (720, top_h), (0, 0, 0, 105))
