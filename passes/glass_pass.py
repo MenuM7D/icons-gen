@@ -51,7 +51,16 @@ def ink_mask(src, mode=None):
     figure instead, measured against the tile's own field.
     """
     if mode != 'dark':
-        return _engrave.art_mask(src)
+        art = _engrave.art_mask(src)
+        # a source's own bright edge - the halo round its tile - is not part of the mark; left in,
+        # it becomes a rounded-rectangle frame around a mark that has none
+        a = np.asarray(Image.fromarray(art)).copy()
+        # a source's own halo hugs its tile edge; eight percent of the canvas is the band that
+        # holds it, and a mark that lives there is one the boundary check rejects anyway
+        k = max(2, int(round(0.08 * max(a.shape))))
+        a[:k, :] = a[-k:, :] = 0
+        a[:, :k] = a[:, -k:] = 0
+        return a
     a = np.asarray(src.convert('RGBA')).astype(np.int16)
     lum = a[:, :, :3].mean(2)
     al = a[:, :, 3]

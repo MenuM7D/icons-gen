@@ -23,7 +23,7 @@ import os
 import zipfile
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 SIGMA = 6.0             # robust deviations from the pack median before a tile is named
 MARK_MIN = 0.65         # a mark smaller than this fraction of the pack's median mark is a finding
@@ -38,6 +38,10 @@ OPAQUE_TOL = 0.02       # how much of the tile the plate covers
 FLOOR = {'mark_max': 0.01, 'mark_area': 0.005}
 
 FEATURES = ('plate_alpha', 'lum_base', 'opaque_frac', 'mark_max', 'mark_area')
+SEAM_FRAC = 1.01        # uncalibrated: a solid square mark fills its bbox too, so this rule is off until it can tell them apart
+SEAM_STEP = 12.0        # luminance step that counts as an edge
+SOFT_RATIO = 1.6        # how much softer than the pack's own mark edge a tile may be
+BOUNDARY = 2            # px: a mark closer than this to the plate's edge is touching it
 
 
 def tile_stats(name, data):
@@ -63,7 +67,24 @@ def tile_stats(name, data):
         inner = solid
     base = float(np.median(lum[inner]))
     mark = inner & (lum < base - 45)
+    # a cut rectangle fills its own bounding box along all four sides; artwork does not
+    seam = 0.0
+    ys0, xs0 = np.where(mark)
+    if len(ys0):
+        y0, y1, x0, x1 = ys0.min(), ys0.max(), xs0.min(), xs0.max()
+        top = float(mark[y0, x0:x1 + 1].mean()) if x1 > x0 else 0.0
+        bot = float(mark[y1, x0:x1 + 1].mean()) if x1 > x0 else 0.0
+        lef = float(mark[y0:y1 + 1, x0].mean()) if y1 > y0 else 0.0
+        rig = float(mark[y0:y1 + 1, x1].mean()) if y1 > y0 else 0.0
+        seam = min(top, bot, lef, rig)
+    # touching the plate's edge
+    edge = np.asarray(Image.fromarray((solid * 255).astype(np.uint8)).filter(
+        ImageFilter.MinFilter(2 * BOUNDARY + 1))) > 127
     ys, xs = np.where(mark)
+    touching = bool(len(ys)) and bool((mark & ~edge).any())
+    # how soft the mark's edge is: the share of the plate between plate and ink
+    dev = np.clip((base - lum) / 45.0, 0.0, 1.0)[inner]
+    soft = float(((dev > 0.15) & (dev < 0.85)).mean())
     if len(ys):
         mark_max = max(xs.max() - xs.min() + 1, ys.max() - ys.min() + 1) / float(max(w, h))
         mark_area = float(mark.sum()) / float(max(1, int(inner.sum())))
@@ -76,6 +97,9 @@ def tile_stats(name, data):
         'opaque_frac': float(solid.mean()),
         'mark_max': float(mark_max),
         'mark_area': float(mark_area),
+        'seam': seam,
+        'touching': touching,
+        'soft': soft,
     }
 
 
@@ -168,6 +192,11 @@ def check(rows, exceptions=None, reference=None, sigma=SIGMA):
         why = []
         if (r['w'], r['h']) != tuple(stats['size']):
             why.append('size %dx%d, the pack is %dx%d' % (r['w'], r['h'], *stats['size']))
+        if r.get('touching'):
+            why.append('the mark touches the plate edge')
+        if r.get('seam', 0.0) > SEAM_FRAC:
+            why.append('the mark fills %.0f%% of its own bounding box on every side - a cut rectangle'
+                       % (100 * r['seam']))
         for f, tol in (('plate_alpha', ALPHA_TOL), ('lum_base', LUM_TOL), ('opaque_frac', OPAQUE_TOL)):
             d = stats[f]
             if abs(r[f] - d['median']) > tol:
