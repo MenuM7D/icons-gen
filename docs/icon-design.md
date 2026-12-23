@@ -364,8 +364,8 @@ so a style that exists is registered and one that does not cannot be referenced.
 is adding a folder; nothing else has to be kept in step.
 
 A **fit** is the shape the tile is drawn in. It is a property of the style, and it is not
-decoration: it decides where a mark can sit. Six shapes ship, each taken from a launcher's own
-definition rather than drawn by eye:
+decoration: it decides where a mark can sit. Fourteen shapes ship, each taken from a launcher's
+own definition rather than drawn by eye, and each with the cost it puts on a mark:
 
 | fit | geometry | used by | safe box |
 | --- | --- | --- | --- |
@@ -374,6 +374,14 @@ definition rather than drawn by eye:
 | `squircle` | four cubic curves, control `r - 0.2r` | AOSP `Squircle`; Samsung One UI default | 0.801 |
 | `circle` | radius half the tile | AOSP `Circle`; Nova; Smart Launcher; ThemePark | 0.707 |
 | `teardrop` | three corners full, bottom-right 0.15 | AOSP `TearDrop`; ThemePark; Nova | 0.707 |
+| `octagon` | eight sides | Pixel Themes; Nova | 0.707 |
+| `heptagon` | seven sides | Pixel Themes; Nova | 0.668 |
+| `hexagon` | six sides, vertices top and bottom | Pixel Themes; Nova | 0.637 |
+| `pentagon` | five sides | Pixel Themes; Nova | 0.566 |
+| `flower` | five lobes | Pixel Themes; Nova | 0.426 |
+| `arch` | a dome on straight sides | the engine's own; nearest relative Nova "Vessel" | 0.715 |
+| `capsule` | a vertical capsule, 0.60 wide | the engine's own | 0.574 |
+| `blob` | an organic outline | the engine's own; nearest relative Nova "Pebble" | 0.637 |
 | `pack` | rounded rectangle at 0.400 | this pack, measured | 0.770 |
 
 The safe box is the largest centred square the shape can hold, measured from the shape's own
@@ -381,12 +389,14 @@ coverage. It is what the placement uses: a mark wider than its fit's safe box is
 own centre by the smallest factor that brings it inside, and a mark that already fits is not
 touched. `pack` is the one fit whose bound is not enforced, because it is the shape the sources
 were drawn in and nothing can overflow it. The geometry comes from Launcher3's `IconShape`
-(`Circle`, `RoundedSquare`, `TearDrop`, `Squircle`); the reasoning, the rejected shapes and the
-ones that could be added later are in `styles/engrave-ink/fits.md`.
+(`Circle`, `RoundedSquare`, `TearDrop`, `Squircle`) and from the Pixel Themes set that Nova carries
+over. The sources, the three shapes that are the engine's own, what is still out and what it would
+take are in `styles/engrave-ink/fits.md`.
 
 A style declares the fits it suits, and `gate_style_fit` refuses a style that claims a fit it does
-not declare. Shapes that only a theme picker ships (flower, pentagon, heptagon, octagon) are not in
-the engine: they cut every mark's corners at drawer size and no themed pack ships them.
+not declare. The shapes only a theme picker ships (flower, pentagon, hexagon, heptagon, octagon) were
+left out first and then came in at the owner's request, after he saw them rendered; each carries
+its measured cost in the table, and the flower is the expensive one.
 
 ---
 

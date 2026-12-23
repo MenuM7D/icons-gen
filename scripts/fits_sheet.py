@@ -61,33 +61,36 @@ def render(style, fit_name, drawable, size=NATIVE):
     return E.render_art(im, style, size)
 
 
-def sheet(style, out, rows, title, subtitle):
+def sheet(style, out, rows, title, subtitle, cols=2):
     st = style_mod.get(style)
-    pad, gap, gut = 26, 14, 470
+    pad, gap, gut = 26, 14, 300
     cell = NATIVE * Z
-    W = pad + gut + 4 * (DRAWER + gap) + 40 + 2 * (cell + gap) + pad
-    H = pad + 62 + len(rows) * (cell + 64) + pad
+    cell_w = gut + 3 * (DRAWER + gap) + 14 + cell
+    per_col = (len(rows) + cols - 1) // cols
+    W = pad * 2 + cols * cell_w + (cols - 1) * 40
+    H = pad + 62 + per_col * (cell + 64) + pad
     c = Image.new('RGB', (W, H), (58, 58, 62))
     d = ImageDraw.Draw(c)
     label(d, (pad, 10), title, font(24, True))
     label(d, (pad, 42), subtitle, font(15), (200, 200, 200))
-    f13, f12 = font(15), font(14)
-    for r, (name, fit, why) in enumerate(rows):
+    f13, f12 = font(15), font(13)
+    for i, (name, fit, why) in enumerate(rows):
+        col, r = divmod(i, per_col)
+        x0 = pad + col * (cell_w + 40)
         y = pad + 62 + r * (cell + 64)
-        label(d, (pad, y + 2), name, font(21, True), (255, 255, 255))
-        label(d, (pad, y + 24), 'safe box %.3f' % fit.safe_box(), f13, (190, 190, 190))
-        yy = y + 44
-        for line in textwrap.wrap(why, 58)[:5]:
-            label(d, (pad, yy), line, f12, (205, 205, 205))
-            yy += 17
+        label(d, (x0, y + 2), name, font(21, True), (255, 255, 255))
+        label(d, (x0, y + 26), 'safe box %.3f' % fit.safe_box(), f13, (190, 190, 190))
+        yy = y + 48
+        for line in textwrap.wrap(why, 40)[:4]:
+            label(d, (x0, yy), line, f12, (205, 205, 205))
+            yy += 16
         fs = dataclasses.replace(st, fit=name if name in fits.FITS else None,
                                  fit_obj=None if name in fits.FITS else fit)
-        for i, (_nm, res) in enumerate(PICKS[:4]):
+        for j, (_nm, res) in enumerate(PICKS[:3]):
             im = render(fs, name, res, NATIVE).resize((DRAWER, DRAWER), Image.LANCZOS)
-            c.paste(im, (pad + gut + i * (DRAWER + gap), y + 10), im)
-        for i, (_nm, res) in enumerate(PICKS[:2]):
-            im = render(fs, name, res, NATIVE).resize((cell, cell), Image.NEAREST)
-            c.paste(im, (pad + gut + 4 * (DRAWER + gap) + 40 + i * (cell + gap), y), im)
+            c.paste(im, (x0 + gut + j * (DRAWER + gap), y + 8), im)
+        im = render(fs, name, PICKS[0][1], NATIVE).resize((cell, cell), Image.NEAREST)
+        c.paste(im, (x0 + gut + 3 * (DRAWER + gap) + 14, y), im)
     c.save(out)
     return out, c.size
 
@@ -95,22 +98,26 @@ def sheet(style, out, rows, title, subtitle):
 def main(style, out_dir):
     st = style_mod.get(style)
     why = {
-        'pack': 'the tile this pack already ships, measured; kept so a rebuilt icon keeps its pack',
-        'square': 'the mask Android itself uses when a device ships no overlay; nothing is cut',
-        'rounded-square': 'the shape most packs settle on; AOSP RoundedSquare at 0.15',
-        'squircle': 'Samsung One UI default, which is the device this pack runs on',
+        'pack': 'the tile this pack already ships, measured; a rebuilt icon keeps its pack',
+        'square': 'the mask Android uses when a device ships no overlay; nothing is cut',
+        'rounded-square': 'AOSP RoundedSquare at 0.15; the shape most packs settle on',
+        'squircle': 'Samsung One UI default, the device this pack runs on',
         'circle': 'the strictest common fit; its inscribed square is 0.707 of the tile',
-        'teardrop': 'the only asymmetric shape these launchers ship: three full corners, one tight',
+        'teardrop': 'three full corners, one tight; ThemePark and Nova ship it',
+        'flower': 'Pixel Themes / Nova; five lobes, the smallest safe box of the set',
+        'pentagon': 'Pixel Themes / Nova; odd sides, no left-right symmetry',
+        'hexagon': 'Pixel Themes / Nova; six sides, vertices top and bottom',
+        'heptagon': 'Pixel Themes / Nova; seven sides, the least symmetric of the set',
+        'octagon': 'Pixel Themes / Nova; four sides cutting the corners of a square mark',
+        'arch': 'the engine\'s own; a dome top, so a mark sits lower to stay inside it',
+        'capsule': 'the engine\'s own; narrower than the tile, so it takes width from every mark',
+        'blob': 'the engine\'s own; no straight run, so a mark is cut wherever it reaches the edge',
     }
     engine = [(n, fits.get(n), why[n]) for n in fits.names()]
     out = []
-    out.append(sheet(style, os.path.join(out_dir, 'fits-engine.png'), engine,
-                     '%s: the six fits the engine knows' % style,
-                     'the pack\'s own drawables through the pass, at drawer size (132 px) and at 3x (432 px)'))
-    rejected = [(n, f, LEFT_OUT_WHY[n]) for n, f in fits.PREVIEW_ONLY.items()]
-    out.append(sheet(style, os.path.join(out_dir, 'fits-rejected.png'), rejected,
-                     '%s: the fits left out, rendered the same way' % style,
-                     'shown so a rejected shape can be asked for anyway; the reason is beside each'))
+    out.append(sheet(style, os.path.join(out_dir, 'fits-all.png'), engine,
+                     '%s: all fourteen fits the engine knows' % style,
+                     'real pack drawables through the pass: three at drawer size (132 px), one at 3x (432 px)'))
     later = [(n, f, LATER_WHY[n]) for n, f in fits.LATER.items()]
     out.append(sheet(style, os.path.join(out_dir, 'fits-later.png'), later,
                      '%s: fits that could be added later' % style,

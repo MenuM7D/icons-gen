@@ -7,7 +7,22 @@ ships.
 
 from iconsgen.style import Style
 
-FITS_SUITED = {'pack': 'the shipped tile', 'square': 'a print has no rounded corners', 'rounded-square': 'the common pack shape', 'squircle': 'a Galaxy shows this by default', 'circle': 'only if the cut edge is calmed down, see the fit notes'}
+FITS_SUITED = {
+    'pack': 'the shipped tile',
+    'square': 'a print has no rounded corners',
+    'rounded-square': 'the common pack shape',
+    'squircle': 'a Galaxy shows this by default',
+    'circle': 'the strictest common fit',
+    'teardrop': 'ThemePark offers it',
+    'flower': 'the owner picked it; its safe box is the smallest, so marks come in furthest',
+    'pentagon': 'the owner picked it; odd sides, so no left-right symmetry to sit a mark against',
+    'hexagon': 'the owner picked it',
+    'heptagon': 'the owner picked it',
+    'octagon': 'the owner picked it',
+    'arch': 'the owner picked it; a mark sits lower to stay inside the dome',
+    'capsule': 'the owner picked it; it takes width from every mark',
+    'blob': 'the owner picked it; no straight run, so a mark is cut wherever it reaches the edge',
+}
 
 STYLE = Style(
     name='engrave-ink', version='1.0.0',

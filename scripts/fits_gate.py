@@ -30,7 +30,7 @@ def synthetic(size=144, box=(0.10, 0.10, 0.90, 0.90)):
 def containment(size=144):
     """A square mark that fits a shape is untouched; one that overflows comes in, and only then."""
     problems = []
-    small = synthetic(size, (0.25, 0.25, 0.75, 0.75))     # inside every shape in the set
+    small = synthetic(size, (0.35, 0.35, 0.65, 0.65))     # inside every shape in the set
     wide = synthetic(size, (0.02, 0.02, 0.98, 0.98))      # inside none of the rounded ones
     for name in fits.names():
         fit = fits.get(name)

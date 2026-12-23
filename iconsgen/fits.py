@@ -110,6 +110,36 @@ def circle(size):
     return round_rect((0.5, 0.5, 0.5, 0.5), size)
 
 
+def normalise(cov, size):
+    """Scale a shape so its own box fills the tile, and centre that box.
+
+    A polygon inscribed in the tile's circle leaves a gap along one axis: a pentagon with a
+    vertex up is 0.95 wide and 0.91 tall, so it reads as sitting high. Launchers draw these
+    shapes to fill the box, so the box is what gets normalised here, not the shape.
+    """
+    ys, xs = np.nonzero(cov > 0.5)
+    if len(xs) == 0:
+        return cov
+    w = (xs.max() - xs.min() + 1) / float(size)
+    h = (ys.max() - ys.min() + 1) / float(size)
+    k = 1.0 / max(w, h)
+    cx = (xs.min() + xs.max() + 1) / 2.0
+    cy = (ys.min() + ys.max() + 1) / 2.0
+    im = Image.fromarray((cov * 255).astype(np.uint8))
+    nw = max(1, int(round(size * k)))
+    im = im.resize((nw, nw), Image.LANCZOS)
+    out = Image.new('L', (size, size), 0)
+    out.paste(im, (int(round(size / 2.0 - nw / 2.0)), int(round(size / 2.0 - nw / 2.0))))
+    # the shape inside the pasted square is not itself centred, so the box is moved, not the image
+    a = np.asarray(out) > 127
+    ys, xs = np.nonzero(a)
+    dx = int(round(size / 2.0 - (xs.min() + xs.max() + 1) / 2.0))
+    dy = int(round(size / 2.0 - (ys.min() + ys.max() + 1) / 2.0))
+    if dx or dy:
+        out = Image.fromarray(np.roll(np.roll(np.asarray(out), dy, axis=0), dx, axis=1))
+    return np.asarray(out, np.float32) / 255.0
+
+
 def polar(size, radius_of, n=720):
     """A shape given as a radius per angle, measured from the centre, in tile fractions."""
     pts = []
@@ -164,16 +194,18 @@ class Fit:
         elif self.kind == 'circle':
             cov = circle(size)
         elif self.kind == 'polygon':
-            cov = polygon(self.sides, size)
+            cov = normalise(polygon(self.sides, size), size)
         elif self.kind == 'flower':
-            cov = polar(size, lambda t: 0.5 * (0.80 + 0.20 * math.cos(self.sides * t)))
+            cov = normalise(polar(size, lambda t: 0.5 * (0.80 + 0.20 * math.cos(self.sides * t))),
+                            size)
         elif self.kind == 'arch':
             cov = polar(size, lambda t: 0.5 if math.sin(t) < 0 else
                         0.5 / max(abs(math.cos(t)), 1e-6) if abs(math.cos(t)) > 1e-6 else 0.5)
         elif self.kind == 'capsule':
             cov = capsule(self.ratio, size)
         elif self.kind == 'blob':
-            cov = polar(size, lambda t: 0.5 * (0.94 + 0.06 * math.cos(3 * t + 0.7)))
+            cov = normalise(polar(size, lambda t: 0.5 * (0.94 + 0.06 * math.cos(3 * t + 0.7))),
+                            size)
         else:
             raise ValueError('unknown fit kind %r' % (self.kind,))
         _CACHE[key] = cov
@@ -240,7 +272,63 @@ TEARDROP = Fit('teardrop', 'teardrop', (0.5, 0.5, 0.15, 0.5),
                    're-centred for rather than merely shrunk into',
                source='Launcher3 IconShape.TearDrop(radiusRatio 0.3 -> 0.15 of the tile)')
 
-FITS = {f.name: f for f in (PACK, SQUARE, ROUNDED_SQUARE, SQUIRCLE, CIRCLE_FIT, TEARDROP)}
+# The Pixel Themes set. Android 11 DP4 added a hexagon and a quatrefoil; Nova 6.2.13 brought
+# Flower, Pebble, Pentagon, two Hexagon orientations, Heptagon and Octagon across, and 6.2.14
+# added Vessel and Cropped. They are shapes for a phone's theme picker rather than for a pack,
+# which is why they were left out first. They ship now because the owner looked at them rendered
+# and asked for all eight, so they are here with what each one costs.
+#   https://www.androidpolice.com/2020/09/03/nova-launcher-beta-adds-android-11s-quirky-flower-and-hexagon-icon-shapes-apk-download/
+#   https://9to5google.com/2020/05/06/android-11-dp4-icon-shapes-launcher/
+FLOWER = Fit('flower', 'flower', sides=5,
+             used_by='Pixel Themes / Nova "Flower"',
+             why='five lobes; the newest shape any launcher ships, and the one that cuts a mark '
+                 'hardest: its safe box is the smallest in the set',
+             source='Nova 6.2.13, Android 11 DP4')
+
+PENTAGON = Fit('pentagon', 'polygon', sides=5,
+               used_by='Pixel Themes / Nova "Pentagon"',
+               why='an odd number of sides, so the tile has no left-right symmetry to sit a mark '
+                   'against; the mark keeps its own centre and the shape takes the corners',
+               source='Nova 6.2.13, Android 11 DP4')
+
+HEXAGON = Fit('hexagon', 'polygon', sides=6,
+              used_by='Pixel Themes / Nova "Hexagon"',
+              why='six sides, vertices top and bottom; the flat sides take the left and right of '
+                  'a wide mark',
+              source='Nova 6.2.13, Android 11 DP4')
+
+HEPTAGON = Fit('heptagon', 'polygon', sides=7,
+               used_by='Pixel Themes / Nova "Heptagon"',
+               why='seven sides: the least symmetric polygon in the set, and the one where the '
+                   'angles land nearest a mark stroke',
+               source='Nova 6.2.13, Android 11 DP4')
+
+OCTAGON = Fit('octagon', 'polygon', sides=8,
+              used_by='Pixel Themes / Nova "Octagon"',
+              why='eight sides, four of them cutting the corners a square mark would have used',
+              source='Nova 6.2.13, Android 11 DP4')
+
+ARCH = Fit('arch', 'arch',
+           used_by='the engine\'s own; nearest launcher relative is Nova "Vessel"',
+           why='a round top on straight sides. No launcher ships this exact shape under this '
+               'name; it is here because the owner picked it off the sheet, and its cost is a '
+               'mark that has to sit lower to stay inside the dome',
+           source='engine, chosen by the owner from the rendered sheet')
+
+CAPSULE = Fit('capsule', 'capsule', ratio=0.60,
+              used_by='the engine\'s own; the idea a few novelty packs sell as a capsule tile',
+              why='a vertical capsule, narrower than the tile: it takes width from every mark, '
+                  'which is why it needs the largest correction of the set',
+              source='engine, chosen by the owner from the rendered sheet')
+
+BLOB = Fit('blob', 'blob',
+           used_by='the engine\'s own; nearest launcher relative is Nova "Pebble"',
+           why='an organic outline, not a polygon: no straight run anywhere, so a mark is cut '
+               'wherever it reaches the edge',
+           source='engine, chosen by the owner from the rendered sheet')
+
+FITS = {f.name: f for f in (PACK, SQUARE, ROUNDED_SQUARE, SQUIRCLE, CIRCLE_FIT, TEARDROP,
+                            FLOWER, PENTAGON, HEXAGON, HEPTAGON, OCTAGON, ARCH, CAPSULE, BLOB)}
 
 LEFT_OUT = {
     'flower': 'Nova and Pixel Themes ship it; no themed pack does, and five petals cut every '
@@ -251,20 +339,6 @@ LEFT_OUT = {
     'octagon': 'Nova ships it; eight sides read as a stop sign, and it clips marks at 8 points',
 }
 
-
-# Shapes the engine deliberately does not ship. They are here so the sheet can render them for
-# real, next to the reason they were left out: a picture of a bad fit is more useful than a
-# sentence about one.
-PREVIEW_ONLY = {
-    'flower': Fit('flower', 'flower', sides=5, used_by='Nova, Pixel Themes'),
-    'pentagon': Fit('pentagon', 'polygon', sides=5, used_by='Nova, Pixel Themes'),
-    'hexagon': Fit('hexagon', 'polygon', sides=6, used_by='shape generators'),
-    'heptagon': Fit('heptagon', 'polygon', sides=7, used_by='Nova, Pixel Themes'),
-    'octagon': Fit('octagon', 'polygon', sides=8, used_by='Nova, Pixel Themes'),
-    'arch': Fit('arch', 'arch', used_by='a few OEM skins'),
-    'capsule': Fit('capsule', 'capsule', ratio=0.60, used_by='one or two packs'),
-    'blob': Fit('blob', 'blob', used_by='novelty packs, hand redrawn'),
-}
 
 LATER = {
     'ios-superellipse': Fit('ios-superellipse', 'squircle', ratio=0.33,

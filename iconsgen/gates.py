@@ -166,13 +166,18 @@ def gate_fits():
     for name in F.names():
         fit = F.get(name)
         cov = fit.coverage(256)
-        if cov.mean() < 0.55:
+        if cov.mean() < 0.45:
             problems.append('%s covers only %.2f of its tile' % (name, cov.mean()))
-        mid = 128
-        if cov[mid, :].min() < 0.5 or cov[:, mid].min() < 0.5:
-            problems.append('%s does not reach the tile edge on both axes' % name)
+        # A fit has to be centred and big enough to be a tile: the capsule is deliberately
+        # narrow, so the test is the shape's weight and its centre, not its bounding box.
+        ys, xs = np.nonzero(cov > 0.5)
+        n = float(cov.shape[1])
+        cx = ((xs.min() + xs.max() + 1) / 2.0) / n
+        cy = ((ys.min() + ys.max() + 1) / 2.0) / n
+        if abs(cx - 0.5) > 0.02 or abs(cy - 0.5) > 0.02:
+            problems.append('%s is off centre (%.3f, %.3f)' % (name, cx, cy))
         box = fit.safe_box()
-        if not (0.5 <= box <= 1.0):
+        if not (0.40 <= box <= 1.0):
             problems.append('%s has an implausible safe box %.3f' % (name, box))
         # the bound is the shape's own interior, so nothing may sit outside it
         if (fit.bound(256) & ~(cov > 0.5)).any():

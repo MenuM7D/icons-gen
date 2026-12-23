@@ -18,12 +18,15 @@ def test_every_shipped_fit_measures_a_safe_box():
     assert boxes['pack'] == pytest.approx(0.770, abs=0.01)
 
 
-def test_a_fit_is_full_bleed_and_its_bound_is_its_own_shape():
+def test_every_fit_is_centred_and_its_bound_is_its_own_shape():
+    """A fit sits in the middle of its tile and its bound is its own interior, nothing else."""
     for name in fits.names():
         fit = fits.get(name)
         cov = fit.coverage(256)
-        assert cov[128, 0] > 0.5 and cov[128, -1] > 0.5, name
-        assert cov[0, 128] > 0.5 and cov[-1, 128] > 0.5, name
+        ys, xs = np.nonzero(cov > 0.5)
+        assert abs((xs.min() + xs.max() + 1) / 512.0 - 0.5) < 0.02, name
+        assert abs((ys.min() + ys.max() + 1) / 512.0 - 0.5) < 0.02, name
+        assert cov.mean() > 0.45, name
         assert not (fit.bound(256) & ~(cov > 0.5)).any(), name
 
 
@@ -40,7 +43,7 @@ def test_the_pack_fit_reproduces_the_shape_that_shipped():
 def test_a_mark_that_fits_a_shape_is_not_touched():
     from PIL import Image, ImageDraw
     im = Image.new('RGBA', (144, 144), (0, 0, 0, 0))
-    ImageDraw.Draw(im).rectangle([36, 36, 108, 108], fill=(255, 255, 255, 255))
+    ImageDraw.Draw(im).rectangle([46, 46, 98, 98], fill=(255, 255, 255, 255))
     art = E.engrave_art.art_mask(im)
     for name in fits.names():
         _a, _off, meta = E.placement(art, 144, bound=fits.get(name).bound(144))
@@ -78,8 +81,12 @@ def _suited(name):
     return _styles.suited(name)
 
 
-def test_the_engine_does_not_ship_the_shapes_it_rejected():
-    assert set(fits.PREVIEW_ONLY) & set(fits.FITS) == set()
-    for name in fits.PREVIEW_ONLY:
+def test_the_fourteen_fits_the_owner_chose_are_all_here():
+    assert len(fits.names()) == 14
+    for name in ('flower', 'pentagon', 'hexagon', 'heptagon', 'octagon', 'arch', 'capsule',
+                 'blob'):
+        assert name in fits.FITS
+    # the ones held back for later are still out of the engine
+    for name in fits.LATER:
         with pytest.raises(KeyError):
             fits.get(name)
