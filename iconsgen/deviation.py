@@ -39,6 +39,10 @@ FLOOR = {'mark_max': 0.01, 'mark_area': 0.005}
 
 FEATURES = ('plate_alpha', 'lum_base', 'opaque_frac', 'mark_max', 'mark_area')
 SEAM_FRAC = 1.01        # uncalibrated: a solid square mark fills its bbox too, so this rule is off until it can tell them apart
+EDGE_GAP = 10           # px: the shipped pack's own minimum is 11, the clipped tiles measured 6
+                        # (the shipped pack's own minimum is 12, so this flags the clipped ones only)
+LINE_FRAC = 2.0         # OFF. A faint straight run is normal in this pack: 14% of tiles carry one
+                        # (up to 8), and the andcode frame measured 3, so this cannot tell them apart
 SEAM_STEP = 12.0        # luminance step that counts as an edge
 SOFT_RATIO = 1.6        # how much softer than the pack's own mark edge a tile may be
 BOUNDARY = 2            # px: a mark closer than this to the plate's edge is touching it
@@ -77,11 +81,32 @@ def tile_stats(name, data):
         lef = float(mark[y0:y1 + 1, x0].mean()) if y1 > y0 else 0.0
         rig = float(mark[y0:y1 + 1, x1].mean()) if y1 > y0 else 0.0
         seam = min(top, bot, lef, rig)
-    # touching the plate's edge
-    edge = np.asarray(Image.fromarray((solid * 255).astype(np.uint8)).filter(
-        ImageFilter.MinFilter(2 * BOUNDARY + 1))) > 127
+    # how close the mark comes to the plate's edge, and whether a faint straight line - the edge
+    # of a rectangle it was cut from - runs across the plate
     ys, xs = np.where(mark)
-    touching = bool(len(ys)) and bool((mark & ~edge).any())
+    gap = 99
+    if len(ys):
+        py, px = np.where(solid)
+        gap = int(min(xs.min() - px.min(), px.max() - xs.max(), ys.min() - py.min(), py.max() - ys.max()))
+    lines = 0
+    if inner.any():
+        dev = base - lum
+        faint = (dev >= 8) & (dev <= 45) & inner
+        strong = (dev > 45) & inner
+        def max_run(row):
+            if not row.any():
+                return 0
+            edges = np.flatnonzero(np.diff(np.concatenate(([0], row.astype(np.int8), [0]))))
+            return int((edges[1::2] - edges[::2]).max())
+
+        for y in range(lum.shape[0]):
+            if inner[y].any() and strong[y].sum() < 0.2 * inner[y].sum() \
+                    and max_run(faint[y]) >= LINE_FRAC * inner[y].sum():
+                lines += 1
+        for x in range(lum.shape[1]):
+            if inner[:, x].any() and strong[:, x].sum() < 0.2 * inner[:, x].sum() \
+                    and max_run(faint[:, x]) >= LINE_FRAC * inner[:, x].sum():
+                lines += 1
     # how soft the mark's edge is: the share of the plate between plate and ink
     dev = np.clip((base - lum) / 45.0, 0.0, 1.0)[inner]
     soft = float(((dev > 0.15) & (dev < 0.85)).mean())
@@ -98,7 +123,8 @@ def tile_stats(name, data):
         'mark_max': float(mark_max),
         'mark_area': float(mark_area),
         'seam': seam,
-        'touching': touching,
+        'gap': gap,
+        'lines': lines,
         'soft': soft,
     }
 
@@ -192,8 +218,10 @@ def check(rows, exceptions=None, reference=None, sigma=SIGMA):
         why = []
         if (r['w'], r['h']) != tuple(stats['size']):
             why.append('size %dx%d, the pack is %dx%d' % (r['w'], r['h'], *stats['size']))
-        if r.get('touching'):
-            why.append('the mark touches the plate edge')
+        if r.get('gap', 99) < EDGE_GAP:
+            why.append('the mark comes within %d px of the plate edge' % r['gap'])
+        if r.get('lines', 0):
+            why.append('a faint straight line runs across the plate - the edge of a cut rectangle')
         if r.get('seam', 0.0) > SEAM_FRAC:
             why.append('the mark fills %.0f%% of its own bounding box on every side - a cut rectangle'
                        % (100 * r['seam']))
