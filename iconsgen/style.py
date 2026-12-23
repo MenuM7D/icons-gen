@@ -64,6 +64,14 @@ class Style:
     accent_at: Optional[Tuple[float, float, float]] = None   # x, y, radius as fractions of the tile
     glyph_scale: Optional[float] = None                       # drawn art only; extracted art ignores it
     stroke_ratio: Optional[float] = None                      # declared line weight as a fraction of the canvas
+    # -- engraving: a plate that was cut and printed, not a clean field -----------------------
+    hatch_period: Optional[float] = None    # spacing of the engraved lines, fraction of the tile
+    hatch_width: Optional[float] = None     # the line itself, fraction of the tile
+    hatch_angle: Optional[float] = None     # degrees, 0 = horizontal, y down
+    hatch_alpha: float = 0.0                # how hard the plate's own lines sit under the glyph
+    edge_rough: float = 0.0                 # how far the cut wanders from the ideal path
+    keyline: Optional[RGB] = None           # the printed contour, drawn inside the cut edge
+    keyline_width: Optional[float] = None
     notes: str = ''
 
     # -- validation ---------------------------------------------------------------------------
@@ -95,6 +103,25 @@ class Style:
             problems.append('accent_at is set but accent is None')
         if self.glyph_scale is not None and not (0.0 < self.glyph_scale <= 1.0):
             problems.append('glyph_scale must be a fraction in (0, 1], got %r' % (self.glyph_scale,))
+        hatch = (self.hatch_period, self.hatch_width, self.hatch_angle)
+        if any(v is not None for v in hatch) and not all(v is not None for v in hatch):
+            problems.append('hatch needs period, width and angle together, got %r' % (hatch,))
+        if self.hatch_period is not None and self.hatch_width is not None and self.hatch_angle is not None:
+            if not (0.0 < self.hatch_period <= 0.5):
+                problems.append('hatch_period must be a fraction of the tile in (0, 0.5], got %r' % (self.hatch_period,))
+            if not (0.0 < self.hatch_width < self.hatch_period):
+                problems.append('hatch_width must be positive and under the period, got %r' % (self.hatch_width,))
+            if not (0.0 <= self.hatch_alpha <= 1.0):
+                problems.append('hatch_alpha must be 0-1, got %r' % (self.hatch_alpha,))
+        if not (0.0 <= self.edge_rough <= 0.05):
+            problems.append('edge_rough must be a fraction of the tile in [0, 0.05], got %r' % (self.edge_rough,))
+        if self.keyline is not None:
+            if not (isinstance(self.keyline, tuple) and len(self.keyline) == 3):
+                problems.append('keyline must be an (r, g, b) tuple or None')
+            if self.keyline_width is None or not (0.0 < self.keyline_width <= 0.05):
+                problems.append('a keyline needs keyline_width in (0, 0.05] of the tile, got %r' % (self.keyline_width,))
+        elif self.keyline_width is not None:
+            problems.append('keyline_width is set but keyline is None')
         if not problems:
             ratio = contrast(self.ink, self.plate)
             if ratio < self.contrast_floor:
@@ -152,6 +179,11 @@ class Style:
             bits.append('accent #%02X%02X%02X (%.2f:1)' % (self.accent + (self.accent_contrast,)))
         if self.stroke_ratio:
             bits.append('stroke %.2f%% of canvas' % (100 * self.stroke_ratio))
+        if self.hatch_period:
+            bits.append('hatch %.3f at %g deg (%.1f px at 144)' % (
+                self.hatch_period, self.hatch_angle, self.hatch_period * 144))
+        if self.edge_rough:
+            bits.append('cut edge %.3f' % self.edge_rough)
         if self.edge == 'soft':
             bits.append('soft edge, no ring')
         elif not self.ring_visible():
@@ -219,7 +251,50 @@ IOS_APP_STYLES = {
     for name, (top, bottom, ink) in IOS_APPS.items()
 }
 
-STYLE_DEFS = dict({s.name: s for s in (BLUSH, IOS)}, **IOS_APP_STYLES)
+# The engraving: icons cut for the 0637 wallpaper. Every value below was measured off that
+# image (docs/icon-design.md, section 13), not chosen: the two colours are its two dominant
+# bins, the hatch angle is its own line direction, and the cut edge is there because the print
+# has no clean rectangles in it. What is deliberately NOT its number is the hatch period: the
+# print's lines sit 0.018 of its width apart, which at a 120 px drawer icon is 2.2 px - below
+# the 2 px gap rule in section 6, so it would alias into mud. The angle is kept, the spacing is
+# scaled to the tile and declared here.
+ENGRAVE = Style(
+    name='engrave', version='1.0.0',
+    plate=(0xE8, 0xE8, 0xE8), plate_alpha=255,     # the paper: its second commonest bin, 7.9%
+    ink=(0x08, 0x08, 0x08),                        # the ink: its commonest bin, 51.7%
+    tile_radius=0.20,
+    frame_color=(0x08, 0x08, 0x08),
+    edge='soft',
+    grain=True,
+    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
+    edge_rough=0.010,
+    keyline=(0x08, 0x08, 0x08), keyline_width=0.009,
+    glyph_scale=0.66,
+    stroke_ratio=0.009,
+    notes='paper field, ink glyph, hatched at the print\'s own angle, cut edge with a printed '
+          'contour; the engraver cuts paper lines back through the glyph where it is thick',
+)
+
+# The same cut, inked: a black block with paper lines through it. Same measurements, plate and
+# ink swapped, because on a wallpaper that is half solid black the tile has to choose a side.
+ENGRAVE_INK = Style(
+    name='engrave-ink', version='1.0.0',
+    plate=(0x08, 0x08, 0x08), plate_alpha=255,
+    ink=(0xE8, 0xE8, 0xE8),
+    tile_radius=0.20,
+    frame_color=(0xE8, 0xE8, 0xE8),
+    edge='soft',
+    grain=True,
+    hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
+    edge_rough=0.010,
+    keyline=(0xE8, 0xE8, 0xE8), keyline_width=0.009,
+    glyph_scale=0.66,
+    stroke_ratio=0.009,
+    notes='the same cut inked: black block, paper glyph, paper contour; for the solid-black '
+          'half of the wallpaper',
+)
+
+STYLE_DEFS = dict({s.name: s for s in (BLUSH, IOS, ENGRAVE, ENGRAVE_INK)}, **IOS_APP_STYLES)
 
 
 def get(name: str) -> Style:

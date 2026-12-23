@@ -256,6 +256,55 @@ For this project:
 
 ---
 
+## 13. The engraving, for the 0637 wallpaper
+
+A third style beside Blush and iOS, cut for one specific image: the 0637 wallpaper, a
+black-and-white engraving (heavy cross-hatching, fine line work, distressed carved type, hard
+black on paper, no colour). The rule for it is that the surface has to belong to that print, so
+every value below was measured off the image rather than chosen.
+
+Palette, measured on the 720x1600 file (`#` bins are 16-wide quantised bins, share of pixels):
+
+| Bin | Share | Taken as |
+| --- | --- | --- |
+| `#080808` | 51.7% | ink |
+| `#E8E8E8` | 7.9% | paper (plate) |
+| `#F8F8F8` | 6.7% | the paper's highlight; not used for the plate, it glares |
+| `#181818` | 4.4% | the ink's second tone |
+| `#D8D8D8`–`#888888` | 3.2–2.2% each | the hatch's mid-tones, reproduced by the plate's own line coverage |
+
+There is **no warm off-white in this image**: its bright pixels (>200) average R−B = −0.3, i.e.
+neutral to a hair cool. Nothing warm is invented to match an assumption about paper.
+
+| Property | Measured on the wallpaper | Style token |
+| --- | --- | --- |
+| Line angle | 132 deg (gradient normal 42 deg), consistent across the image | `hatch_angle = 132` |
+| Line spacing | 13 px on a 720-wide image = 0.018 of its width | `hatch_period = 0.042` — see below |
+| Line weight | ~1 px at that spacing | `hatch_width = 0.0105` |
+| Edge | the print has no clean rectangles anywhere in it | `edge_rough = 0.010`, cut in steps, with a broken printed contour |
+| Ink on paper | `#080808` on `#E8E8E8` | 16.35:1, far past the 4.5:1 floor |
+
+**Why the spacing is not the image's own number.** 0.018 of the canvas at a 120 px drawer icon is
+2.2 px, and the 2 px minimum gap rule in section 6 says a period that tight aliases into a flat
+grey wash - the hatch would cost legibility and buy nothing. The angle is kept, because that is
+what the eye reads as "the same hand"; the spacing is a declared token at 0.042, which is 5 px at
+120 px and 6 px at 144 px.
+
+**The engraver's cut.** Where a stroke of the glyph is thicker than 0.018 of the canvas, the hatch
+is cut back through it in paper, the way the wallpaper's black masses are drawn (the astronaut's
+suit is black cut with white lines, not grey). Thin strokes stay solid, so nothing turns to lace.
+
+**What this style does not do.** The engine's glyphs are line art. The wallpaper's marks are tonal
+engravings - dense hatching that builds grey. At 120 px a tonal treatment of a line glyph fills
+it in, so the glyphs stay line glyphs and only the surface is engraved. That is the ceiling, and
+it is visible: the tile, the hatch, the cut edge and the cut lines through the glyph all speak the
+print's language; the shapes themselves are still the engine's.
+
+Two variants ship from the same measurements, because the wallpaper is 54% solid black and half
+its area is paper: `engrave` (paper tile, ink glyph) and `engrave-ink` (black tile, paper glyph).
+
+---
+
 ## 12. Sources
 
 Published guidance:
