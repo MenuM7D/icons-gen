@@ -81,12 +81,25 @@ def _suited(name):
     return _styles.suited(name)
 
 
-def test_the_fourteen_fits_the_owner_chose_are_all_here():
-    assert len(fits.names()) == 14
+def test_the_seventeen_fits_the_owner_chose_are_all_here():
+    assert len(fits.names()) == 17
     for name in ('flower', 'pentagon', 'hexagon', 'heptagon', 'octagon', 'arch', 'capsule',
-                 'blob'):
+                 'blob', 'ios-superellipse', 'rounded-square-020', 'rounded-square-025'):
         assert name in fits.FITS
-    # the ones held back for later are still out of the engine
-    for name in fits.LATER:
-        with pytest.raises(KeyError):
-            fits.get(name)
+
+
+def test_the_superellipse_is_sampled_from_its_own_curve():
+    """n = 5, not the Launcher3 Bezier: the two must not be the same shape."""
+    se = fits.get('ios-superellipse').coverage(256) > 0.5
+    sq = fits.get('squircle').coverage(256) > 0.5
+    iou = (se & sq).sum() / float((se | sq).sum())
+    assert 0.90 < iou < 0.99, iou
+    assert fits.get('ios-superellipse').safe_box() > fits.get('squircle').safe_box()
+
+
+def test_the_cut_edge_calms_down_on_a_curve():
+    st = S.get('engrave-ink')
+    assert st.edge_rough_at(fits.get('pack')) == st.edge_rough
+    assert st.edge_rough_at(fits.get('square')) == st.edge_rough
+    assert st.edge_rough_at(fits.get('circle')) == st.edge_rough_curved
+    assert st.edge_rough_curved < st.edge_rough

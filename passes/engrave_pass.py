@@ -144,9 +144,9 @@ def _surface(st, size):
     if st.plate_mode == 'none':
         cov = np.zeros((size, size), np.float32)
     elif st.torn:
-        cov = _fibrous(base, size, st.edge_rough)
+        cov = _fibrous(base, size, st.edge_rough_at(st.fit_def))
     else:
-        cov = _ragged(base, size, st.edge_rough)
+        cov = _ragged(base, size, st.edge_rough_at(st.fit_def))
     if st.hatch_period and st.hatch_width and st.hatch_angle is not None:
         lines = hatch(size, st.hatch_period, st.hatch_width, st.hatch_angle)
         if st.cross_hatch:

@@ -150,6 +150,19 @@ def polar(size, radius_of, n=720):
     return _fill(pts, size)
 
 
+def superellipse(n, size, steps=1440):
+    """|x/a|^n + |y/b|^n = 1, sampled as a polar curve: Apple's icon shape, per its analysts.
+
+    At n = 2 this is a circle, at n = 4 the shape designers call a squircle, and iOS 7's icons are
+    the case n is around 5. It is sampled rather than approximated by Bezier, which is the
+    difference between this fit and the Launcher3 squircle above.
+    """
+    def radius(t):
+        c, s2 = abs(math.cos(t)), abs(math.sin(t))
+        return 0.5 / ((c ** n + s2 ** n) ** (1.0 / n))
+    return polar(size, radius, steps)
+
+
 def polygon(sides, size):
     """A regular polygon whose vertices touch the tile edge, which is how a launcher fits one."""
     pts = [(0.5 + 0.5 * math.cos(2 * math.pi * i / sides - math.pi / 2),
@@ -174,6 +187,7 @@ class Fit:
     radii: tuple = (0.0, 0.0, 0.0, 0.0)
     ratio: float = 0.2                         # squircle, capsule
     sides: int = 5                             # polygon, flower
+    exponent: float = 5.0                      # superellipse
     used_by: str = ''
     why: str = ''
     source: str = ''
@@ -191,6 +205,8 @@ class Fit:
             cov = round_rect(self.radii, size)
         elif self.kind == 'squircle':
             cov = squircle(size, self.ratio)
+        elif self.kind == 'superellipse':
+            cov = superellipse(self.exponent, size)
         elif self.kind == 'circle':
             cov = circle(size)
         elif self.kind == 'polygon':
@@ -214,6 +230,34 @@ class Fit:
     def bound(self, size):
         """The interior a mark has to stay inside: the shape, without the cut edge."""
         return self.coverage(size) > 0.5
+
+    def straight_fraction(self, n=256):
+        """How much of the boundary is a straight run along an axis, measured on the mask.
+
+        A square is about 1.0, a circle a few percent, the pack's own tile about a quarter. The
+        engraving's cut edge uses it: a cut reads as a cut on a straight run and as a torn rim on
+        a curve. Measured from the gradient of the shape, so the number is the shape's own.
+        """
+        key = ('straight', self.name, self.radii, self.ratio, self.exponent)
+        hit = _CACHE.get(key)
+        if hit is not None:
+            return hit
+        # padded, so a shape that fills the tile still has a boundary to measure
+        m = np.pad(self.coverage(n).astype(np.float32), 1)
+        gy = np.zeros_like(m)
+        gx = np.zeros_like(m)
+        gy[1:-1, :] = m[2:, :] - m[:-2, :]
+        gx[:, 1:-1] = m[:, 2:] - m[:, :-2]
+        edge = (np.abs(gx) + np.abs(gy)) > 0.3
+        if edge.sum() < 16:
+            _CACHE[key] = 0.0
+            return 0.0
+        ax, ay = np.abs(gx)[edge], np.abs(gy)[edge]
+        lo = np.minimum(ax, ay)
+        hi = np.maximum(ax, ay) + 1e-6
+        frac = float(((lo / hi) < 0.25).mean())
+        _CACHE[key] = frac
+        return frac
 
     def safe_box(self, n=256):
         """The largest centred square that fits inside the shape, measured, not asserted."""
@@ -327,8 +371,30 @@ BLOB = Fit('blob', 'blob',
                'wherever it reaches the edge',
            source='engine, chosen by the owner from the rendered sheet')
 
+IOS_SUPERELLIPSE = Fit('ios-superellipse', 'superellipse', exponent=5.0,
+                       used_by='Apple, iOS 7 and later',
+                       why='the superellipse, sampled from |x/a|^n + |y/b|^n = 1 at n = 5, which is '
+                           'the exponent designers converged on for the iOS 7 icon. It is a '
+                           'different curve from the Launcher3 squircle: the sides bow, the '
+                           'corners turn more gradually, and its safe box is larger',
+                       source='Marc Edwards\' formula, as analysed by Apply Pixels and Figma; '
+                              'see styles/engrave-ink/fits.md')
+
+ROUNDED_020 = Fit('rounded-square-020', 'rounded', (0.20,) * 4,
+                  used_by='packs that round a little harder than AOSP',
+                  why='the same mechanism as the shipped rounded square with a bigger radius: '
+                      'worth having as a name when a specific pack is the target',
+                  source='the engine, on the rounded-square mechanism')
+
+ROUNDED_025 = Fit('rounded-square-025', 'rounded', (0.25,) * 4,
+                  used_by='packs that round a lot harder',
+                  why='the last radius before a rounded square starts reading as a squircle: at '
+                      '0.25 the corner is a quarter of the tile',
+                  source='the engine, on the rounded-square mechanism')
+
 FITS = {f.name: f for f in (PACK, SQUARE, ROUNDED_SQUARE, SQUIRCLE, CIRCLE_FIT, TEARDROP,
-                            FLOWER, PENTAGON, HEXAGON, HEPTAGON, OCTAGON, ARCH, CAPSULE, BLOB)}
+                            FLOWER, PENTAGON, HEXAGON, HEPTAGON, OCTAGON, ARCH, CAPSULE, BLOB,
+                            IOS_SUPERELLIPSE, ROUNDED_020, ROUNDED_025)}
 
 LEFT_OUT = {
     'flower': 'Nova and Pixel Themes ship it; no themed pack does, and five petals cut every '

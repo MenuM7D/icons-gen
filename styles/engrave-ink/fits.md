@@ -1,4 +1,4 @@
-# The fits, and why these fourteen
+# The fits, and why these seventeen
 
 A fit is the shape a style draws its tile in. It is a property of the style, not of the pack, and
 it is not decoration: it decides where a mark can sit. A mark that reaches the edge of a rounded
@@ -8,7 +8,7 @@ definition and the placement rule taken from what the shape can hold.
 
 The engine's set is `iconsgen/fits.py`; the safe boxes below are what that file measures.
 
-## The fourteen the engine knows
+## The seventeen the engine knows
 
 | fit | geometry | used by | safe box |
 | --- | --- | --- | --- |
@@ -25,6 +25,9 @@ The engine's set is `iconsgen/fits.py`; the safe boxes below are what that file 
 | `arch` | a dome on straight sides | the engine's own; nearest launcher relative is Nova "Vessel" | 0.715 |
 | `capsule` | a vertical capsule, 0.60 wide | the engine's own; novelty packs sell the idea | 0.574 |
 | `blob` | an organic outline | the engine's own; nearest launcher relative is Nova "Pebble" | 0.637 |
+| `ios-superellipse` | the superellipse at n = 5, sampled | Apple, iOS 7 and later | 0.871 |
+| `rounded-square-020` | corner 0.20 of the tile | packs that round harder than AOSP | 0.887 |
+| `rounded-square-025` | corner 0.25 of the tile | the last radius before it reads as a squircle | 0.855 |
 | `pack` | rounded rectangle at 0.400 | this pack, measured | 0.770 |
 
 The safe box is the largest centred square the shape can hold, measured from the shape's own
@@ -36,6 +39,41 @@ the sources were drawn in and nothing can overflow it.
 Polygons, the flower and the blob are normalised to fill their own box before they are used: a
 pentagon inscribed in the tile's circle is 0.95 wide and 0.91 tall, which reads as sitting high,
 and launchers draw these shapes to fill the box. The box is what is normalised, not the shape.
+
+## Apple's shape, and why it is not the Launcher3 squircle
+
+iOS 7 replaced the rounded rectangle with a shape designers call a squircle. The construction that
+became the working model is a superellipse, `|x/a|^n + |y/b|^n = 1`, with `n` around 5: at `n = 2`
+it is a circle, at `n = 4` the shape people call a squircle, and by `n = 5` the sides bow and the
+corners turn more gradually, which is what the iOS 7 icons look like. That curve is what
+`ios-superellipse` samples, at 1440 points, rather than reusing the four-Bezier squircle above.
+
+It is not a perfect copy, and the honest sources say so: Michael Flarup's analysis for Apply Pixels
+calls the formula an approximation and notes Apple later published the real shape in its template;
+Roop's write-up compares a superellipse, a rounded rectangle and an iOS 7 icon side by side and
+finds the icon is not exactly either. Apple also ships app icons as full-bleed squares and masks
+them on the device, so a store asset cannot be measured for the curve: what is compared here is the
+documented curve, at drawer size, against the Launcher3 squircle and against our own iOS tile.
+
+The two are close but not the same shape: IoU 0.94 against the Launcher3 squircle, and the
+superellipse holds a bigger mark (safe box 0.871 against 0.801), because its sides bow rather than
+turning early.
+
+Sources: https://applypixels.com/blog/the-hunt-for-the-squircle ,
+https://www.figma.com/blog/desperately-seeking-squircles/ ,
+https://roopc.net/posts/2013/superellipses/ ,
+https://www.johndcook.com/blog/2018/02/13/squircle-curvature/
+
+## The cut edge is a token, and it knows the shape
+
+A cut reads as a cut on a straight run and as a torn rim on a curve: the same wander is a small
+step along an edge and a scallop along an arc. So the engraving styles now declare
+`edge_rough_curved` beside `edge_rough`, and the pass picks between them from the shape's own
+measured straight-run fraction: a fit whose boundary is more than half straight keeps 0.010, the
+rest get 0.004. The pack's own tile keeps `edge_rough` whatever it measures, because that is the
+shape the shipped icons were cut in and changing it would change the pack. Measured straight-run
+fractions: square 1.00, rounded-square 0.75, ios-superellipse 0.68, arch 0.61, capsule 0.56,
+squircle 0.57, pack 0.47, circle 0.24.
 
 ## Where the shapes come from
 
@@ -70,7 +108,8 @@ capsule and the flower take the most from a mark.
 ## What is still out
 
 Nothing that was rendered is out any more: the eight shapes in the rejected sheet are all in the
-engine, so the set is the fourteen above. What is still out is listed below with what it would
+engine, and the three from the later sheet came in after he asked for them, so the set is the
+seventeen above. What is still out is listed below with what it would
 take, and none of it has been rendered yet, because each one is a shape the owner has not asked
 for and a picture of it would promise work that has not been done.
 

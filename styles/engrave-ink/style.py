@@ -22,6 +22,9 @@ FITS_SUITED = {
     'arch': 'the owner picked it; a mark sits lower to stay inside the dome',
     'capsule': 'the owner picked it; it takes width from every mark',
     'blob': 'the owner picked it; no straight run, so a mark is cut wherever it reaches the edge',
+    'ios-superellipse': 'Apple\'s own curve; holds a bigger mark than the squircle (0.871 vs 0.801)',
+    'rounded-square-020': 'the rounded square with a bigger radius',
+    'rounded-square-025': 'the rounded square at the last radius before it reads as a squircle',
 }
 
 STYLE = Style(
@@ -33,7 +36,7 @@ STYLE = Style(
     edge='soft',
     grain=True,
     hatch_period=0.042, hatch_width=0.0105, hatch_angle=132.0, hatch_alpha=0.20,
-    edge_rough=0.010,
+    edge_rough=0.010, edge_rough_curved=0.004,
     keyline=(0xE8, 0xE8, 0xE8), keyline_width=0.009,
     glyph_scale=0.66,
     stroke_ratio=0.009,

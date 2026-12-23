@@ -61,36 +61,36 @@ def render(style, fit_name, drawable, size=NATIVE):
     return E.render_art(im, style, size)
 
 
-def sheet(style, out, rows, title, subtitle, cols=2):
+def sheet(style, out, rows, title, subtitle, cols=3):
     st = style_mod.get(style)
-    pad, gap, gut = 26, 14, 300
+    pad, gap, gut = 26, 14, 260
     cell = NATIVE * Z
-    cell_w = gut + 3 * (DRAWER + gap) + 14 + cell
+    cell_w = gut + 2 * (DRAWER + gap) + 14 + cell
     per_col = (len(rows) + cols - 1) // cols
     W = pad * 2 + cols * cell_w + (cols - 1) * 40
     H = pad + 62 + per_col * (cell + 64) + pad
     c = Image.new('RGB', (W, H), (58, 58, 62))
     d = ImageDraw.Draw(c)
-    label(d, (pad, 10), title, font(24, True))
-    label(d, (pad, 42), subtitle, font(15), (200, 200, 200))
+    label(d, (pad, 10), title, font(26, True))
+    label(d, (pad, 44), subtitle, font(16), (200, 200, 200))
     f13, f12 = font(15), font(13)
     for i, (name, fit, why) in enumerate(rows):
         col, r = divmod(i, per_col)
         x0 = pad + col * (cell_w + 40)
         y = pad + 62 + r * (cell + 64)
-        label(d, (x0, y + 2), name, font(21, True), (255, 255, 255))
-        label(d, (x0, y + 26), 'safe box %.3f' % fit.safe_box(), f13, (190, 190, 190))
-        yy = y + 48
-        for line in textwrap.wrap(why, 40)[:4]:
+        label(d, (x0, y + 2), name, font(22, True), (255, 255, 255))
+        label(d, (x0, y + 28), 'safe box %.3f' % fit.safe_box(), f13, (190, 190, 190))
+        yy = y + 50
+        for line in textwrap.wrap(why, 34)[:4]:
             label(d, (x0, yy), line, f12, (205, 205, 205))
             yy += 16
         fs = dataclasses.replace(st, fit=name if name in fits.FITS else None,
                                  fit_obj=None if name in fits.FITS else fit)
-        for j, (_nm, res) in enumerate(PICKS[:3]):
+        for j, (_nm, res) in enumerate(PICKS[:2]):
             im = render(fs, name, res, NATIVE).resize((DRAWER, DRAWER), Image.LANCZOS)
             c.paste(im, (x0 + gut + j * (DRAWER + gap), y + 8), im)
         im = render(fs, name, PICKS[0][1], NATIVE).resize((cell, cell), Image.NEAREST)
-        c.paste(im, (x0 + gut + 3 * (DRAWER + gap) + 14, y), im)
+        c.paste(im, (x0 + gut + 2 * (DRAWER + gap) + 14, y), im)
     c.save(out)
     return out, c.size
 
@@ -112,11 +112,14 @@ def main(style, out_dir):
         'arch': 'the engine\'s own; a dome top, so a mark sits lower to stay inside it',
         'capsule': 'the engine\'s own; narrower than the tile, so it takes width from every mark',
         'blob': 'the engine\'s own; no straight run, so a mark is cut wherever it reaches the edge',
+        'ios-superellipse': 'Apple, iOS 7 and later: the superellipse sampled at n = 5',
+        'rounded-square-020': 'the same mechanism as rounded-square, corner 0.20',
+        'rounded-square-025': 'the same mechanism, corner 0.25',
     }
     engine = [(n, fits.get(n), why[n]) for n in fits.names()]
     out = []
     out.append(sheet(style, os.path.join(out_dir, 'fits-all.png'), engine,
-                     '%s: all fourteen fits the engine knows' % style,
+                     '%s: all seventeen fits the engine knows' % style,
                      'real pack drawables through the pass: three at drawer size (132 px), one at 3x (432 px)'))
     later = [(n, f, LATER_WHY[n]) for n, f in fits.LATER.items()]
     out.append(sheet(style, os.path.join(out_dir, 'fits-later.png'), later,

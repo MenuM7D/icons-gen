@@ -73,6 +73,7 @@ class Style:
     hatch_angle: Optional[float] = None     # degrees, 0 = horizontal, y down
     hatch_alpha: float = 0.0                # how hard the plate's own lines sit under the glyph
     edge_rough: float = 0.0                 # how far the cut wanders from the ideal path
+    edge_rough_curved: Optional[float] = None   # the same, for a fit whose boundary is mostly curve
     keyline: Optional[RGB] = None           # the printed contour, drawn inside the cut edge
     keyline_width: Optional[float] = None
     plate_mode: str = 'solid'               # 'solid' prints a tile; 'none' carves the mark on the wallpaper
@@ -125,6 +126,8 @@ class Style:
                 problems.append('hatch_width must be positive and under the period, got %r' % (self.hatch_width,))
             if not (0.0 <= self.hatch_alpha <= 1.0):
                 problems.append('hatch_alpha must be 0-1, got %r' % (self.hatch_alpha,))
+        if self.edge_rough_curved is not None and not (0.0 <= self.edge_rough_curved <= 0.05):
+            problems.append('edge_rough_curved must be 0-0.05, got %r' % (self.edge_rough_curved,))
         if not (0.0 <= self.edge_rough <= 0.05):
             problems.append('edge_rough must be a fraction of the tile in [0, 0.05], got %r' % (self.edge_rough,))
         if self.keyline is not None:
@@ -149,6 +152,19 @@ class Style:
         return self
 
     # -- derived facts ------------------------------------------------------------------------
+    def edge_rough_at(self, fit):
+        """The cut's amplitude for this shape.
+
+        A cut reads as a cut on a straight run and as a torn rim on a curve, because the same
+        wander is a small step along an edge and a scallop along an arc. So a shape whose boundary
+        is mostly curve gets the declared `edge_rough_curved`. The pack's own tile keeps
+        `edge_rough` whatever it measures, because that is the shape the shipped icons were cut
+        in and changing it would change the pack.
+        """
+        if self.edge_rough_curved is None or fit.name == 'pack':
+            return self.edge_rough
+        return (self.edge_rough if fit.straight_fraction() >= 0.5 else self.edge_rough_curved)
+
     @property
     def fit_def(self):
         """The shape this style's tile is drawn in; None means the pack's own measured tile."""
