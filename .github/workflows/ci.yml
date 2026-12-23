@@ -19,6 +19,11 @@ jobs:
       - name: style gate
         run: python -m iconsgen.cli style check blush
 
+      - name: framing gate
+        run: |
+          python tests/make_fixtures.py /tmp/framing-src
+          python scripts/framing_gate.py engrave-ink /tmp/framing-src 8
+
   build-and-gate:
     runs-on: ubuntu-latest
     needs: test
