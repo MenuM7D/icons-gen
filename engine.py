@@ -167,3 +167,34 @@ def render(im, st, frame=FRAME, with_frame=True):
     out[:, :, :3] = np.clip(col, 0, 255).astype(np.uint8)
     out[:, :, 3] = np.clip(alpha * 255, 0, 255).astype(np.uint8)
     return Image.fromarray(out, 'RGBA')
+
+
+# --- iOS -------------------------------------------------------------------------------------
+# Apple's mask is a superellipse, not a rounded rectangle, and an App Store asset is a
+# full-bleed square with no alpha: the OS applies the mask, the artwork must not. So this
+# path renders an opaque square and the preview masks it.
+
+def squircle_coverage(size, n=5.0, ss=4):
+    """Coverage of the Apple superellipse |x|^n + |y|^n <= 1, antialiased."""
+    S = (size[0] * ss, size[1] * ss)
+    ys, xs = np.mgrid[0:S[1], 0:S[0]].astype(np.float32)
+    a, b = (S[0] - 1) / 2.0, (S[1] - 1) / 2.0
+    x, y = (xs - a) / a, (ys - b) / b
+    inside = (np.abs(x) ** n + np.abs(y) ** n) <= 1.0
+    m = Image.fromarray((inside * 255).astype(np.uint8))
+    return np.asarray(m.resize(size, Image.BOX)).astype(np.float32) / 255.0
+
+
+def render_ios(mask, st, size=1024):
+    """Glyph mask -> opaque full-bleed iOS artwork: gradient field, ink glyph, nothing else."""
+    top, bottom = st.get('bg') or (st.get('plate_rgb'), st.get('plate_rgb'))
+    ink = np.array(st.get('ink_rgb', (11, 11, 15)), np.float32)
+    w = h = size
+    ramp = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    col = (np.array(top, np.float32)[None, None, :] * (1 - ramp[..., None])
+           + np.array(bottom, np.float32)[None, None, :] * ramp[..., None])
+    col = np.repeat(col, w, axis=1)
+    g = np.asarray(mask.resize((w, h), Image.LANCZOS)).astype(np.float32) / 255.0
+    gc = g[..., None]
+    col = col * (1 - gc) + ink * gc
+    return Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), 'RGB')

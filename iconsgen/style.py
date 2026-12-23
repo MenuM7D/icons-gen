@@ -56,6 +56,8 @@ class Style:
     tile_radius: float
     frame_color: RGB
     edge: str = 'ring'          # 'ring' stamps the engine frame; 'soft' ends the tile at the plate
+    mask: str = 'rounded'       # the platform's own shape: 'rounded' here, 'squircle' on iOS
+    background: Optional[Tuple[RGB, RGB]] = None   # vertical gradient, top to bottom
     grain: bool = False
     accent: Optional[RGB] = None
     accent_at: Optional[Tuple[float, float, float]] = None   # x, y, radius as fractions of the tile
@@ -71,6 +73,8 @@ class Style:
                 problems.append('%s must be an (r, g, b) tuple of ints 0-255, got %r' % (name, rgb))
         if not isinstance(self.plate_alpha, int) or not (MIN_PLATE_ALPHA <= self.plate_alpha <= 255):
             problems.append('plate_alpha must be an int 0-255, got %r' % (self.plate_alpha,))
+        if self.mask not in ('rounded', 'squircle'):
+            problems.append("mask must be 'rounded' or 'squircle', got %r" % (self.mask,))
         if self.edge not in ('ring', 'soft'):
             problems.append("edge must be 'ring' or 'soft', got %r" % (self.edge,))
         if not (0.0 < self.tile_radius <= 0.5):
@@ -168,7 +172,20 @@ BLUSH = Style(
           'no ring and no hairline',
 )
 
-STYLE_DEFS = {s.name: s for s in (BLUSH,)}
+IOS = Style(
+    name='ios', version='1.0.0',
+    plate=(0x0A, 0x4B, 0xD0), plate_alpha=255,
+    ink=(0xFF, 0xFF, 0xFF),
+    tile_radius=0.2237,          # the superellipse's visual corner, kept for reference only
+    frame_color=(0xFF, 0xFF, 0xFF),
+    edge='soft',
+    mask='squircle',
+    background=((0x0A, 0x4B, 0xD0), (0x05, 0x2A, 0x7A)),
+    notes='iOS: opaque full-bleed square, system-blue gradient, white glyph, no ring and no grain; '
+          'the squircle belongs to the OS, so the artwork is never pre-masked',
+)
+
+STYLE_DEFS = {s.name: s for s in (BLUSH, IOS)}
 
 
 def get(name: str) -> Style:
