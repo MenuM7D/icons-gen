@@ -56,6 +56,18 @@ def test_the_andcode_frame_is_caught():
     assert not ok, 'the frame fixture passed: the rectangle detector is not enforcing'
 
 
+def test_a_small_pack_is_not_failed_by_the_release_exceptions():
+    """The pack test builds three tiles and runs every gate. The release's exceptions name tiles a
+    three-tile pack cannot contain, and that is not a defect in the pack."""
+    rows = []
+    for name in ('good-v5-andcode.png', 'good-v5-dfast.png', 'good-v5-nexora.png'):
+        with open(os.path.join(HERE, name), 'rb') as f:
+            rows += dev.measure_pairs([(name, f.read())])
+    exceptions, _ = dev.load_exceptions()
+    ok, lines = dev.check(rows, exceptions)
+    assert ok, lines
+
+
 def test_the_byte_check_catches_a_claim_that_never_happened(tmp_path):
     """`bad-v3-nexora-unchanged.png` is a tile V3's notes said was fixed and which was byte-identical
     to V2's. The tile gate cannot see that; the release check must."""
