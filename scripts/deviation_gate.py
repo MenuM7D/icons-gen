@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The deviation gate. See iconsgen/deviation.py.
 
-  python scripts/deviation_gate.py <apk|dir>      a built pack, against its own statistics
+  python scripts/deviation_gate.py <apk|dir>      a built pack, against its own statistics and
+                                                  its own median plate
   python scripts/deviation_gate.py --own          our icons in my-styles, against the recorded
                                                   reference from the shipped pack
 
@@ -22,7 +23,9 @@ def own_rows():
     for path in sorted(glob.glob(os.path.join('my-styles', '*', 'pack', '*.png'))):
         with open(path, 'rb') as f:
             pairs.append((os.path.basename(path), f.read()))
-    return dev.measure_pairs(pairs)
+    # our five are a handful of tiles: too few for a plate of their own, so they are measured
+    # against the plate recorded from the shipped pack
+    return dev.measure_pairs(pairs, dev.load_plate())
 
 
 def main(argv=None):
