@@ -63,8 +63,21 @@ else
     --label "icons-gen preflight" --keystore "$KS" --ks-pass testpass --key-alias iconsgen
   echo "-- signature, alignment, resource table, manifest, deviation"
   python -m iconsgen.cli gate /tmp/preflight-pack.apk --package dev.iconsgen.preflight
-  echo "-- deviation gate on its own, with the frame rule"
+  echo "-- deviation gate on its own (structural rules: a 16-tile pack has no plate of its own)"
   python scripts/deviation_gate.py /tmp/preflight-pack.apk
+
+  echo "-- the frame rule, against the plate recorded from the shipped pack"
+  rm -rf /tmp/preflight-good /tmp/preflight-bad
+  mkdir -p /tmp/preflight-good /tmp/preflight-bad
+  cp tests/fixtures/deviation/good-*.png /tmp/preflight-good/
+  cp tests/fixtures/deviation/bad-v4-andcode-frame.png /tmp/preflight-bad/
+  python scripts/deviation_gate.py --plate /tmp/preflight-good
+  if python scripts/deviation_gate.py --plate /tmp/preflight-bad; then
+    echo "   FAIL: the known-bad frame tile passed the gate" >&2
+    exit 1
+  else
+    echo "   the known-bad frame tile fails the gate, as it must"
+  fi
 
   echo "-- the build path: the pack step gives the base back, entry for entry"
   rm -rf /tmp/preflight-tiles && mkdir -p /tmp/preflight-tiles

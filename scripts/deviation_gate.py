@@ -32,6 +32,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('pack', nargs='?', help='a built APK, or a directory of tiles')
     ap.add_argument('--own', action='store_true', help='our icons, against the recorded reference')
+    ap.add_argument('--plate', action='store_true',
+                    help='measure against the plate recorded from the shipped pack, so the frame '
+                         'rule is on for a pack too small to have a plate of its own')
     ap.add_argument('--exceptions', help='path to the exceptions file')
     a = ap.parse_args(argv)
 
@@ -46,9 +49,15 @@ def main(argv=None):
             return 1
         ok, lines = dev.check(rows, dev.load_exceptions(a.exceptions)[0], reference=ref)
     elif a.pack and os.path.isdir(a.pack):
-        ok, lines = dev.check(dev.measure_dir(a.pack), dev.load_exceptions(a.exceptions)[0])
+        plate = dev.load_plate() if a.plate else None
+        ref = dev.load_reference() if a.plate else None
+        ok, lines = dev.check(dev.measure_dir(a.pack, plate), dev.load_exceptions(a.exceptions)[0],
+                              reference=ref)
     elif a.pack:
-        ok, lines = dev.check(dev.measure_apk(a.pack), dev.load_exceptions(a.exceptions)[0])
+        plate = dev.load_plate() if a.plate else None
+        ref = dev.load_reference() if a.plate else None
+        ok, lines = dev.check(dev.measure_apk(a.pack, plate), dev.load_exceptions(a.exceptions)[0],
+                              reference=ref)
     else:
         ap.error('give a pack, or --own')
 
