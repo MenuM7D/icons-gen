@@ -25,9 +25,67 @@ LIP = 0.28                       # the dark inner shadow inside the opposite rim
 MARK = (0.62, 10, 10, 14)        # alpha, r, g, b: the mark as a shadow
 MARK_BLUR = 1.6
 BUSY = 0.20                      # the mark may not cover more than this much of the plate
+BADGE_MIN = 0.05                 # a flat tone this large, between field and mark, is a badge
+BADGE_LEVEL = (0.08, 0.50)       # how much of the mark's ink a badge's fill may carry
 MIN_MARK = 0.50                  # below this the mark is a speck next to the pack, so it is lifted
 TARGET_MARK = 0.632              # the pack's median mark, measured from the built pack
 MAX_MARK = 0.85                  # a mark wider than this is as wrong as one that reads as empty
+
+
+def dilate(m, k):
+    p = np.pad(m, k, constant_values=False)
+    out = m.copy()
+    for dy in range(2 * k + 1):
+        for dx in range(2 * k + 1):
+            out = out | p[dy:dy + m.shape[0], dx:dx + m.shape[1]]
+    return out
+
+
+def holes_of(art):
+    """What the art closes in: flood the outside in, and whatever stays dark is enclosed."""
+    from PIL import ImageDraw
+    a = np.asarray(art) > 0
+    h, w = a.shape
+    im = Image.new('L', (w + 2, h + 2), 0)
+    im.paste(Image.fromarray(np.where(a, 255, 0).astype(np.uint8)), (1, 1))
+    ImageDraw.floodfill(im, (0, 0), 128)
+    return np.asarray(im)[1:-1, 1:-1] == 0
+
+
+def with_badge_fill(art, src):
+    """Put back the fill of a badge the source carries behind its mark.
+
+    Some sources draw a filled badge and set the mark on it (MyDSLv, Fujifilm, the McDonald's M).
+    The mark mask is the bright artwork, so it kept the badge's closing edge and lost the fill, and
+    the tile shipped a bare frame round the mark - the defect the deviation gate now refuses (V4's
+    andcode, and ten tiles in V5). The fill goes back at the tone it has in the source against the
+    mark's own tone, so the tile reads as a badge with a mark on it, and the edge that used to
+    stand alone at full ink becomes the fill's own edge.
+    """
+    a = np.asarray(art) > 0
+    px = np.asarray(src.convert('RGBA')).astype(np.float32)
+    lum = px[:, :, :3].mean(2)
+    al = px[:, :, 3]
+    op = al > 40
+    if op.sum() < 500:
+        return art
+    hist = np.bincount(np.round(lum[op]).astype(int), minlength=256)
+    field = int(hist.argmax())
+    band = hist[field + 24:131]
+    if band.size == 0 or band.max() < BADGE_MIN * lum.size:
+        return art                       # no large flat tone between the field and the mark
+    tone = float(field + 24 + int(band.argmax()))
+    badge = (np.abs(lum - tone) <= 5) & op
+    if badge.sum() < BADGE_MIN * lum.size:
+        return art
+    bright = a & ~dilate(badge, 2)
+    tone_mark = float(np.percentile(lum[bright], 90)) if bright.any() else 255.0
+    span = max(1.0, tone_mark - float(field))
+    level = min(BADGE_LEVEL[1], max(BADGE_LEVEL[0], (tone - float(field)) / span))
+    fill = badge | (dilate(badge, 2) & a)
+    out = np.where(bright, 255, 0).astype(np.uint8)
+    out[fill] = int(round(255 * level))
+    return Image.fromarray(out)
 
 
 def erode(m, k):
@@ -60,7 +118,7 @@ def ink_mask(src, mode=None):
         k = max(2, int(round(0.08 * max(a.shape))))
         a[:k, :] = a[-k:, :] = 0
         a[:, :k] = a[:, -k:] = 0
-        return a
+        return np.asarray(with_badge_fill(Image.fromarray(a), src))
     a = np.asarray(src.convert('RGBA')).astype(np.int16)
     lum = a[:, :, :3].mean(2)
     al = a[:, :, 3]
