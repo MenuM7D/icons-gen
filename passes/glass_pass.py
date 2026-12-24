@@ -52,7 +52,36 @@ def holes_of(art):
     return np.asarray(im)[1:-1, 1:-1] == 0
 
 
-def with_badge_fill(art, src):
+def _bare_frame(ring):
+    """Two long thin edges facing each other: the shape a badge's lost fill leaves behind."""
+    from iconsgen import deviation as dev
+    runs = []
+    for comp in dev._components(ring):
+        cy = [q[0] for q in comp]
+        cx = [q[1] for q in comp]
+        y0, y1, x0, x1 = min(cy), max(cy), min(cx), max(cx)
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        long_side, thick = max(w, h), min(w, h)
+        if long_side < dev.FRAME_MIN or thick > dev.FRAME_THICK \
+                or long_side / float(thick) < dev.FRAME_ASPECT:
+            continue
+        runs.append((w >= h, x0, y0, x1, y1, long_side))
+    for a in runs:
+        for b in runs:
+            if a is b or a[0] != b[0]:
+                continue
+            if a[0]:
+                if abs(a[1] - b[1]) <= dev.FRAME_ALIGN and abs(a[3] - b[3]) <= dev.FRAME_ALIGN \
+                        and abs(a[4] - b[4]) >= dev.FRAME_SEP:
+                    return True
+            else:
+                if abs(a[2] - b[2]) <= dev.FRAME_ALIGN and abs(a[4] - b[4]) <= dev.FRAME_ALIGN \
+                        and abs(a[3] - b[3]) >= dev.FRAME_SEP:
+                    return True
+    return False
+
+
+def with_badge_fill(art, src, force=False):
     """Put back the fill of a badge the source carries behind its mark.
 
     Some sources draw a filled badge and set the mark on it (MyDSLv, Fujifilm, the McDonald's M).
@@ -78,6 +107,11 @@ def with_badge_fill(art, src):
     badge = (np.abs(lum - tone) <= 5) & op
     if badge.sum() < BADGE_MIN * lum.size:
         return art
+    # only a badge whose closing edge the mark mask kept as a bare frame is repaired: the defect
+    # is two long thin edges facing each other, and where the mask does not carry that the tile
+    # has nothing wrong with it and is left exactly as it was
+    if not force and not _bare_frame(dilate(badge, 2) & a):
+        return art
     bright = a & ~dilate(badge, 2)
     tone_mark = float(np.percentile(lum[bright], 90)) if bright.any() else 255.0
     span = max(1.0, tone_mark - float(field))
@@ -101,7 +135,7 @@ FIT = 'squircle'
 MARGIN = 4.0 / 144.0     # the mark never comes closer than this to the plate's edge
 
 
-def ink_mask(src, mode=None):
+def ink_mask(src, mode=None, force=False):
     """The source's mark, at source resolution.
 
     `art_mask` takes anything bright as the mark, which inverts a light tile carrying a dark
@@ -118,7 +152,7 @@ def ink_mask(src, mode=None):
         k = max(2, int(round(0.08 * max(a.shape))))
         a[:k, :] = a[-k:, :] = 0
         a[:, :k] = a[:, -k:] = 0
-        return np.asarray(with_badge_fill(Image.fromarray(a), src))
+        return np.asarray(with_badge_fill(Image.fromarray(a), src, force))
     a = np.asarray(src.convert('RGBA')).astype(np.int16)
     lum = a[:, :, :3].mean(2)
     al = a[:, :, 3]
@@ -162,30 +196,40 @@ def _place(art, size, scale=1.0):
     return out
 
 
-def mark_field(src, size, mode=None):
+def mark_field(src, size, mode=None, force=False):
     """The mark as a field in the tile: its own scale, held inside the range the pack reads as a
     mark, and inside the plate."""
-    art = ink_mask(src, mode)
+    art = ink_mask(src, mode, force)
     A = Image.fromarray(art)
     box = A.getbbox()
     if box is None:
         return np.zeros((size, size), np.float32)
+    # the mark's own size, not the size of a badge drawn behind it: a fill must not decide how
+    # big the mark is placed
+    ink_box = Image.fromarray(np.where(np.asarray(A) >= 128, 255, 0).astype(np.uint8)).getbbox()
+    if ink_box is not None:
+        box = ink_box
     span = max(box[2] - box[0], box[3] - box[1]) / float(max(A.size))
     scale = 1.0
     if span < MIN_MARK or span > MAX_MARK:
         scale = TARGET_MARK / span
     f = _place(art, size, scale)
     g = np.asarray(f, np.float32) / 255.0
+    # coverage counts what reads as ink: a badge's fill is a fraction of the mark's ink, and
+    # counting it would shrink the whole mark to make room for a shadow
+    ink_only = np.where(np.asarray(A) >= 128, 255, 0).astype(np.uint8)
+    gb = np.asarray(_place(ink_only, size, scale), np.float32) / 255.0
     for _ in range(8):
-        cov = float((g > 0.15).mean())
+        cov = float((gb > 0.15).mean())
         if cov <= BUSY:
             break
         scale *= (BUSY / cov) ** 0.5
         g = np.asarray(_place(art, size, scale), np.float32) / 255.0
+        gb = np.asarray(_place(ink_only, size, scale), np.float32) / 255.0
     return g
 
 
-def render(src, size=144, fit=None, mode=None):
+def render(src, size=144, fit=None, mode=None, force=False):
     mask = fits.FITS[fit or FIT].coverage(size).astype(np.float32)
     hard = mask > 0.5
     yy, xx = np.mgrid[0:size, 0:size]
@@ -197,7 +241,7 @@ def render(src, size=144, fit=None, mode=None):
     out[..., 3] = VEIL[0] * mask
 
     # the mark as a shadow under the glass, laid in before the rim
-    g = mark_field(src, size, mode)
+    g = mark_field(src, size, mode, force)
     gm = Image.fromarray((g * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(MARK_BLUR))
     g = np.asarray(gm, np.float32) / 255.0
     ma = (g * MARK[0])[..., None]
