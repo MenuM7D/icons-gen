@@ -31,18 +31,25 @@ An edge counts only when it stands alone in the plate (no ink within 3 px, so a 
 artwork is never one), is thin and straight, lies outside the mark's own box, and has its twin
 facing it across the mark. One faint line is normal; two facing each other is a frame.
 
+The plate is read at the **80th percentile** of the sample, not the median: a mark only darkens
+the plate, and at the pixels where half the pack carries ink a median follows the ink and the
+plate comes out dark through the middle of the tile, which turns the boundary of that dark patch
+into a frame of its own. Read at the bright side of the spread the plate is the plate everywhere
+(249 across the tile, 183 only at the rim).
+
 Measured on the shipped V5 pack, 48,111 tiles, plate luminance 249.1:
 
 | | tiles | frame score |
 | --- | --- | --- |
-| the pack's clean tiles | 48,096 | 0 |
-| tiles whose source draws a badge round the mark | 10 | 22-44 px |
 | V4's andcode, in V4's own pack | 1 | 52 px, first of 48,111 |
+| V5, tiles the rule names | 7 | 23-122 px |
 
-So the separation the rule has is between the pack and the class, not between the defect and the
-ten source badges: they are the same measurement. That is why the gate now names ten tiles in V5
-as well as the andcode fixture - the defect is a class, and V5 still carries ten of it.
+The seven are aju8750f, iky6pldw, mn2a3kch, mtd96d0w, p3f37ksz, q0qn35cz, ypd01kgp. Six of them
+carry a source's filled badge behind the mark, which the pass used to strip to its edge; the pass
+now puts the fill back (`with_badge_fill` in `passes/glass_pass.py`) and those tiles are clean
+when re-rendered. What is left open is written up with the V6 rebuild.
 
 `deviation-plate.png` is the plate those numbers were taken from, recorded so the fixtures (a
 handful of tiles, too few to have a plate of their own) are measured against the pack's own
-pixels. Rebuild it with `python scripts/deviation_plate.py <apk>`.
+pixels. Rebuild it with `python scripts/deviation_plate.py <apk>`, and re-record it whenever the
+shipped pack changes.

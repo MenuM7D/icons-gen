@@ -65,7 +65,10 @@ FRAME_ASPECT = 3.0      # a run this much longer than it is thick is a straight 
 FRAME_ALIGN = 4         # px: how far out of register two facing edges may be
 FRAME_GAP = 2           # px: an edge this close to the mark's box is the mark's own edge
 FRAME_SEP = 24          # px: two edges this far apart face each other across the mark
-PLATE_TILES = 4000      # how many of a pack's tiles the median plate is read from
+PLATE_PERCENT = 80      # the per-pixel percentile the plate is read at: a mark only darkens, so
+                        # the plate is the bright side of the pack's spread, and at the pixels where
+                        # half the pack carries ink a median would follow the ink instead
+PLATE_TILES = 4000      # how many of a pack's tiles the plate is read from
 PLATE_SEED = 7          # fixed, so the same pack always gives the same plate
 PLATE_FILE = 'deviation-plate.png'   # the plate recorded from the shipped pack
 
@@ -169,12 +172,14 @@ def sample_names(names, limit=PLATE_TILES, seed=PLATE_SEED):
 
 
 def median_plate(pairs):
-    """The pack's own plate, as (luminance, alpha): the per-pixel median over a sample of tiles.
+    """The pack's own plate, as (luminance, alpha): the per-pixel spread of a sample of tiles.
 
     Taken across tiles rather than across one tile's neighbourhood, because a mark sits somewhere
-    different in every tile and so is not in the median, while the plate, its grain and its rim
-    are in every tile and so are. `pairs` is the sample, not the pack: callers pass what
-    `sample_names` picked.
+    different in every tile, while the plate, its grain and its rim are in every tile and so are.
+    A mark only ever darkens the plate, so the plate is read at the bright side of that spread
+    (PLATE_PERCENT): at the pixels where half the pack carries ink, a median would follow the ink
+    and the plate would come out dark in the middle of the tile. `pairs` is the sample, not the
+    pack: callers pass what `sample_names` picked.
     """
     lums, als = [], []
     for _, data in pairs:
@@ -190,7 +195,7 @@ def median_plate(pairs):
         als.append(a[..., 3].astype(np.uint8))
     if len(lums) < MIN_TILES:
         return None
-    return (np.median(np.stack(lums), axis=0).astype(np.float32),
+    return (np.percentile(np.stack(lums), PLATE_PERCENT, axis=0).astype(np.float32),
             np.median(np.stack(als), axis=0).astype(np.float32) / 255.0)
 
 
